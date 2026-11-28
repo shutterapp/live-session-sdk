@@ -1,29 +1,10 @@
 import { LiveSessionClient, type ClientOptions } from "./client.js";
-import type { EventHandler, RoomSnapshot, SessionEvent } from "./protocol.js";
-
-/** Room capabilities shared with the low-level client, without connection ownership. */
-export interface Room extends Pick<
-  LiveSessionClient,
-  | "deviceId"
-  | "onEvent"
-  | "on"
-  | "command"
-  | "sendCommand"
-  | "startRecording"
-  | "stopRecording"
-  | "publish"
-  | "publishDeviceList"
-  | "publishDeviceState"
-  | "startMedia"
-  | "updateMedia"
-  | "stopMedia"
-> {
-  readonly snapshot: RoomSnapshot;
-}
+import { bindRoom, type Room } from "./room.js";
 
 export interface RunContext {
   readonly room: Room;
   readonly signal: AbortSignal;
+  /** Register cleanup during the run. Shutdown awaits callbacks in reverse registration order. */
   onShutdown(cleanup: () => void | Promise<void>): void;
   /** Requests shutdown. runAgent() awaits the completed cleanup. */
   shutdown(): void;
@@ -40,20 +21,17 @@ export interface RunOptions {
   signal?: AbortSignal;
 }
 
+/** Define an agent's entry point without joining a session. Pass the result to `runAgent()`. */
 export function defineAgent(definition: AgentDefinition): AgentDefinition {
   return definition;
 }
 
-/** Runs one assignment. The definition contains no room credentials or process policy. */
+/** Join as a guest and call `entry` once after Live admission. Resolves after shutdown and cleanup; abort `signal` to leave. */
 export async function runAgent(definition: AgentDefinition, options: RunOptions): Promise<void> {
   if (options.signal?.aborted) return;
   const client = new LiveSessionClient(options.guestUrl, options.connection);
   const controller = new AbortController();
-  let admit!: () => void;
   let finish!: () => void;
-  const admitted = new Promise<void>((resolve) => {
-    admit = resolve;
-  });
   const finished = new Promise<void>((resolve) => {
     finish = resolve;
   });
@@ -80,58 +58,29 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
   const onAbort = () => stop();
   options.signal?.addEventListener("abort", onAbort, { once: true });
 
-  const room: Room = {
-    get snapshot() {
-      return client.snapshot!;
-    },
-    get deviceId() {
-      return client.deviceId;
-    },
-    onEvent(listener) {
-      const unsubscribe = client.onEvent((event) => {
-        if (controller.signal.aborted) return;
-        const task = Promise.resolve().then(() => listener(event));
-        handlers.add(task);
-        void task
-          .catch((error) => {
-            if (!stopping) stop(error);
-          })
-          .finally(() => handlers.delete(task));
-      });
-      const remove = () => {
-        unsubscribe();
-        subscriptions.delete(remove);
-      };
-      subscriptions.add(remove);
-      return remove;
-    },
-    on<T extends string>(type: T, listener: EventHandler<T>) {
-      return room.onEvent((event) => {
-        if (event.type === type) return listener(event as SessionEvent<T>);
-      });
-    },
-    command: client.command.bind(client),
-    sendCommand: client.sendCommand.bind(client),
-    startRecording: client.startRecording.bind(client),
-    stopRecording: client.stopRecording.bind(client),
-    publish: client.publish.bind(client),
-    publishDeviceList: client.publishDeviceList.bind(client),
-    publishDeviceState: client.publishDeviceState.bind(client),
-    startMedia: client.startMedia.bind(client),
-    updateMedia: client.updateMedia.bind(client),
-    stopMedia: client.stopMedia.bind(client),
-  };
-  const context: RunContext = {
-    room,
-    signal: controller.signal,
-    onShutdown(cleanup) {
-      if (cleaningUp) throw new Error("Cannot register cleanup during cleanup");
-      cleanups.push(cleanup);
-    },
-    shutdown: () => stop(),
-  };
+  function subscribe<T>(
+    register: (handler: (value: T) => void) => () => void,
+    listener: (value: T) => void | Promise<void>,
+  ) {
+    const unsubscribe = register((event) => {
+      if (controller.signal.aborted) return;
+      const task = Promise.resolve().then(() => listener(event));
+      handlers.add(task);
+      void task
+        .catch((error) => {
+          if (!stopping) stop(error);
+        })
+        .finally(() => handlers.delete(task));
+    });
+    const remove = () => {
+      unsubscribe();
+      subscriptions.delete(remove);
+    };
+    subscriptions.add(remove);
+    return remove;
+  }
+
   const unsubscribe = client.onEvent((event) => {
-    if (event.type === "joined" && client.snapshot?.area === "Live") admit();
     // Deliver terminal events to application handlers before ending the run.
     if (event.type === "room.closed")
       queueMicrotask(() => {
@@ -152,8 +101,18 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
     if (!stopping) {
       const snapshot = await client.connect();
       if (!stopping && snapshot.area !== "Live") await client.knock();
-      await Promise.race([admitted, finished]);
+      if (!stopping) await client.room!.waitUntilLive({ signal: controller.signal });
       if (!stopping) {
+        const room = client.room!;
+        const context: RunContext = {
+          room: bindRoom(client, room, room.on, subscribe),
+          signal: controller.signal,
+          onShutdown(cleanup) {
+            if (cleaningUp) throw new Error("Cannot register cleanup during cleanup");
+            cleanups.push(cleanup);
+          },
+          shutdown: () => stop(),
+        };
         options.connection?.logger?.({ level: "info", operation: "agent.started" });
         entry = Promise.resolve()
           .then(() => definition.entry(context))

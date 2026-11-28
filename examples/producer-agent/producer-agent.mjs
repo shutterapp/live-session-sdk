@@ -13,15 +13,19 @@ class ProducerAgent {
     const guestUrl = await this.client.getGuestInviteUrl(shootId);
     if (!guestUrl)
       throw new Error(`Shoot ${shootId} was created, but no guest invite is available.`);
+
     console.log(guestUrl);
 
-    const room = await this.client.joinAsHost(roomId);
-    console.error(`Producer joined as ${room.self.r} (${room.area}).`);
+    this.room = await this.client.joinAsHost(roomId);
+    console.error(
+      `Producer joined as ${this.room.localParticipant.role} (${this.room.snapshot.area}).`,
+    );
   }
 
   finish() {
     if (this.shutdown.signal.aborted) return;
-    if (this.client.snapshot?.recording || this.startRequested) this.client.stopRecording();
+
+    if (this.room.snapshot.recording || this.startRequested) this.room.stopRecording();
     this.client.closeRoom();
   }
 
@@ -29,21 +33,21 @@ class ProducerAgent {
 
   handleTranscript(text) {
     if (this.shutdown.signal.aborted) return;
-    const recording = this.client.snapshot?.recording;
-    switch (
-      text
-        .trimStart()
-        .replace(/[\s\p{P}]+$/u, "")
-        .toLowerCase()
-    ) {
+    const recording = this.room.snapshot.recording;
+    const command = text
+      .trimStart()
+      .replace(/[\s\p{P}]+$/u, "")
+      .toLowerCase();
+
+    switch (command) {
       case "start recording":
         if (!recording && !this.startRequested) {
-          this.client.startRecording();
+          this.room.startRecording();
           this.startRequested = true;
         }
         break;
       case "stop recording":
-        if (recording || this.startRequested) this.client.stopRecording(recording?.id);
+        if (recording || this.startRequested) this.room.stopRecording(recording?.id);
         break;
       case "finish session":
         this.finish();
@@ -61,7 +65,8 @@ class ProducerAgent {
       if (["recording.started", "recording.stopped", "joined"].includes(type))
         this.startRequested = false;
     });
-    const media = new ProducerMedia(this.client, (text) => this.handleTranscript(text));
+    const media = new ProducerMedia(this.room, (text) => this.handleTranscript(text));
+
     try {
       await media.start(this.shutdown.signal);
       await disconnected;

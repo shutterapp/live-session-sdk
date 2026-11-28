@@ -5,7 +5,7 @@ export interface Participant {
   cid: string;
   uid: number;
   did: number;
-  r: "Host" | "Guest";
+  r: "Host" | "Guest" | "Agent";
   p: { name?: string | null; avatarUrl?: string | null };
   l?: boolean | null;
 }
@@ -50,7 +50,7 @@ export function participant(value: unknown): value is Participant {
     typeof value.cid === "string" &&
     typeof value.uid === "number" &&
     typeof value.did === "number" &&
-    (value.r === "Host" || value.r === "Guest") &&
+    (value.r === "Host" || value.r === "Guest" || value.r === "Agent") &&
     object(value.p)
   );
 }

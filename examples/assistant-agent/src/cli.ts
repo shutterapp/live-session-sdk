@@ -1,20 +1,19 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { runAgent } from "@shutter-studio/live-session-sdk";
-import { ensureParakeetModel } from "@shutter-studio/caption-media/parakeet-model";
+import {
+  defaultModelDirectory,
+  ensureParakeetModel,
+} from "@shutter-studio/caption-media/parakeet-model";
 import { createAssistantAgent } from "./assistant-agent.js";
-
-const defaultModelDirectory = fileURLToPath(
-  new URL("../../../models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", import.meta.url),
-);
 
 const usage = `Usage: live-session '<guest URL>' [--name 'Assistant agent']
 
 Runs the assistant agent in a Shutter Studio Live Session.
 Host speech is transcribed locally and displayed as video captions.
 Completed transcripts are printed to stdout as JSON.
+Room and participant state is printed to stderr on admission and whenever it changes.
 Requires Chromium. Missing model files are downloaded before joining.
 --parakeet-model DIR overrides the model directory.
 --stt-threads N sets inference threads (default 2, range 1-16).
@@ -36,6 +35,7 @@ async function main(): Promise<void> {
     return;
   }
   if (positionals.length !== 1) throw new Error(usage);
+
   const modelDirectory = values["parakeet-model"]
     ? resolve(process.env.INIT_CWD ?? process.cwd(), values["parakeet-model"])
     : defaultModelDirectory;
@@ -59,6 +59,7 @@ async function main(): Promise<void> {
       if (shutdown.signal.aborted) return;
       throw error;
     }
+
     const agent = createAssistantAgent(
       {
         modelDirectory,

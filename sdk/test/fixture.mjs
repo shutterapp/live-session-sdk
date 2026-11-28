@@ -72,7 +72,11 @@ export async function sessionServer(t, options = {}) {
         else
           reply(options.malformedSnapshot ? { area: "Live" } : (options.joinSnapshot ?? snapshot));
       }
-      if (message.cmd === "resume") reply(room);
+      if (message.cmd === "resume") {
+        if (options.rejectResume)
+          socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "expired" }));
+        else reply(room);
+      }
       if (message.cmd === "knock") {
         const joined = options.joinSnapshot ?? snapshot;
         room = {

@@ -1,4 +1,9 @@
 import { ensureModelFiles, type ModelDownloadOptions } from "./model-download.js";
+import { fileURLToPath } from "node:url";
+
+export const defaultModelDirectory = fileURLToPath(
+  new URL("../../../models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", import.meta.url),
+);
 
 const source =
   "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114";

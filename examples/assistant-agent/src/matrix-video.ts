@@ -12,14 +12,7 @@ export interface MatrixVideo {
   stop(): void;
 }
 
-declare global {
-  interface Window {
-    studioVideo: MatrixVideo;
-  }
-}
-
-/** Serialized into Chromium; drawing assets and fonts have no external dependencies. */
-export function installMatrixVideo({ captioning }: { captioning: boolean }): void {
+export function matrixVideo(): MatrixVideo {
   const palette = {
     background: "#020805",
     panel: "#041209",
@@ -62,20 +55,17 @@ export function installMatrixVideo({ captioning }: { captioning: boolean }): voi
     const now = performance.now();
     const tick = reducedMotion ? 0 : Math.floor(now / (1000 / 15));
     const listening =
-      captioning &&
       state.transcriptionAvailable &&
       state.hostPresent &&
       state.listening &&
       now - lastAudioAt < 1_500;
-    const status = !captioning
-      ? "VIDEO LIVE"
-      : !state.transcriptionAvailable
-        ? "STT OFFLINE"
-        : listening
-          ? "LIVE / LISTENING"
-          : state.hostPresent
-            ? "AUDIO WAIT"
-            : "WAITING FOR HOST";
+    const status = !state.transcriptionAvailable
+      ? "STT OFFLINE"
+      : listening
+        ? "LIVE / LISTENING"
+        : state.hostPresent
+          ? "AUDIO WAIT"
+          : "WAITING FOR HOST";
     const accent = state.transcriptionAvailable ? palette.accent : palette.warning;
     canvas.dataset.status = listening
       ? "listening"
@@ -111,11 +101,7 @@ export function installMatrixVideo({ captioning }: { captioning: boolean }): voi
     context.fillText("AGENT // 01", 24, 36);
     context.fillStyle = palette.muted;
     context.font = `12px ${font}`;
-    context.fillText(
-      captioning ? "PARAKEET EN | LOCAL INFERENCE" : "GENERATED VIDEO UPLINK",
-      24,
-      58,
-    );
+    context.fillText("PARAKEET EN | LOCAL INFERENCE", 24, 58);
     context.strokeStyle = palette.border;
     context.strokeRect(422.5, 16.5, 193, 36);
     context.fillStyle = accent;
@@ -138,20 +124,18 @@ export function installMatrixVideo({ captioning }: { captioning: boolean }): voi
     context.strokeRect(24.5, 88.5, 591, 199);
     context.fillStyle = palette.muted;
     context.font = `12px ${font}`;
-    context.fillText(captioning ? "> HOST TRANSCRIPT" : "> GENERATED VIDEO", 40, 109);
+    context.fillText("> HOST TRANSCRIPT", 40, 109);
     context.fillStyle = palette.text;
     context.font = `24px ${font}`;
     const text =
       state.caption ||
-      (!captioning
-        ? "Video uplink active."
-        : !state.transcriptionAvailable
-          ? "Local transcription unavailable."
-          : listening
-            ? "Audio channel open. Waiting for host speech."
-            : state.hostPresent
-              ? "Establishing host audio link..."
-              : "Waiting for the host to connect.");
+      (!state.transcriptionAvailable
+        ? "Local transcription unavailable."
+        : listening
+          ? "Audio channel open. Waiting for host speech."
+          : state.hostPresent
+            ? "Establishing host audio link..."
+            : "Waiting for the host to connect.");
     const lines: string[] = [];
     let line = "";
     for (const word of text.split(/\s+/)) {
@@ -179,7 +163,7 @@ export function installMatrixVideo({ captioning }: { captioning: boolean }): voi
     context.fillStyle = palette.muted;
     context.font = `11px ${font}`;
     context.fillText("MIC OUT // SILENT", 24, 337);
-    context.fillText(captioning ? "RX / 16 kHz MONO" : "RX / DISABLED", 420, 337);
+    context.fillText("RX / 16 kHz MONO", 420, 337);
     context.fillStyle = listening ? palette.accent : palette.border;
     for (let index = 0; index < levels.length; index++) {
       const bar = listening ? Math.max(1, Math.min(18, levels[index]! * 180)) : 1;
@@ -191,7 +175,7 @@ export function installMatrixVideo({ captioning }: { captioning: boolean }): voi
   const timer = setInterval(draw, 1000 / 15);
   const track = canvas.captureStream(15).getVideoTracks()[0]!;
   track.contentHint = "detail";
-  window.studioVideo = {
+  return {
     track,
     update(change) {
       state = { ...state, ...change };

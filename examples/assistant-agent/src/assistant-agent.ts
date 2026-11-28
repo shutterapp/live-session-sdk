@@ -1,18 +1,37 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { defineAgent, type JsonObject, type Room } from "@shutter-studio/live-session-sdk";
+import { inspect } from "node:util";
+import {
+  defineAgent,
+  type JsonObject,
+  type Room,
+  type RoomState,
+} from "@shutter-studio/live-session-sdk";
 import { ParakeetTranscriber, type ParakeetOptions } from "@shutter-studio/caption-media/parakeet";
 import { CaptionChannel } from "@shutter-studio/caption-media/caption-channel";
+import { announceCaptionDevices } from "@shutter-studio/caption-media/devices";
+
+function dumpRoomState(state: RoomState): void {
+  console.error(
+    "Room state:\n%s",
+    inspect(state, {
+      depth: null,
+      colors: Boolean(process.stderr.isTTY),
+      compact: false,
+      maxArrayLength: null,
+    }),
+  );
+}
 
 export function createAssistantAgent(
   options: ParakeetOptions,
   log: (operation: string, error?: boolean) => void,
 ) {
   return defineAgent({
-    entry: async (ctx) => {
-      const assistant = new AssistantAgent(ctx.room, options, log);
-      ctx.onShutdown(() => assistant.stop());
-      await assistant.start(ctx.signal);
+    entry: async ({ room, signal, onShutdown }) => {
+      const assistant = new AssistantAgent(room, options, log);
+      onShutdown(() => assistant.stop());
+      await assistant.start(signal);
     },
   });
 }
@@ -20,6 +39,7 @@ export function createAssistantAgent(
 export class AssistantAgent {
   #room: Room;
   #unsubscribe?: () => void;
+  #unsubscribeState?: () => void;
   #mediaReady = false;
   #transcriber: ParakeetTranscriber;
   #channel: CaptionChannel;
@@ -64,19 +84,25 @@ export class AssistantAgent {
   }
 
   async start(signal?: AbortSignal): Promise<void> {
-    this.#unsubscribe = this.#room.onEvent((event) => {
+    dumpRoomState(this.#room.snapshot);
+    this.#unsubscribeState = this.#room.on("roomStateChanged", (state) => {
+      dumpRoomState(state);
+      this.syncParticipants();
+    });
+    this.#unsubscribe = this.#room.protocol.onEvent((event) => {
       console.log(JSON.stringify({ event: event.type, participantId: event.participantId }));
-      if (["joined", "room.joined", "room.left"].includes(event.type)) this.syncParticipants();
       if (event.type === "joined" && this.#mediaReady) this.#announceDevices();
     });
     this.syncParticipants();
+
     const sourceScript = await readFile(new URL("./browser.js", import.meta.url), "utf8");
     signal?.throwIfAborted();
     const config = await this.#channel.start();
     await this.#transcriber.start();
     signal?.throwIfAborted();
     if (this.#stopped) return;
-    await this.#room.startMedia({
+
+    await this.#room.localParticipant.startMedia({
       sourceScript: `window.studioCaptionChannel = ${JSON.stringify(config)};\n${sourceScript}`,
       recordingDirectory: fileURLToPath(new URL("../recordings/", import.meta.url)),
       browserPermissions: ["local-network-access"],
@@ -87,30 +113,32 @@ export class AssistantAgent {
         degradationPreference: "maintain-resolution",
       },
     });
-    signal?.throwIfAborted();
+    await this.#room.waitUntilLive({ signal });
+
     this.#mediaReady = true;
     this.syncParticipants();
     this.#announceDevices();
-    const room = this.#room.snapshot!;
     console.log(
       JSON.stringify({
         status: "connected",
-        participantId: room.self.cid,
-        role: room.self.r,
-        area: room.area,
+        participantId: this.#room.localParticipant.id,
+        role: this.#room.localParticipant.role,
+        area: this.#room.snapshot.area,
       }),
     );
   }
 
   syncParticipants(): void {
-    const room = this.#room.snapshot;
-    const id = room?.pts?.find((p) => p.r === "Host" && p.cid !== room.self.cid && !p.l)?.cid;
+    const id = [...this.#room.remoteParticipants.values()].find(
+      (p) => p.role === "Host" && !p.isLegacy,
+    )?.id;
     if (id === this.#hostId) return;
+
     this.#hostId = id;
     this.#generation++;
     this.#transcriber.reset();
     this.#update({
-      hostId: id ?? null,
+      participantId: id ?? null,
       generation: this.#generation,
       hostPresent: Boolean(id),
       caption: "",
@@ -136,27 +164,17 @@ export class AssistantAgent {
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#unsubscribe?.();
-    await Promise.all([this.#room.stopMedia(), this.#transcriber.stop(), this.#channel.stop()]);
+    this.#unsubscribeState?.();
+    await Promise.all([
+      this.#room.localParticipant.stopMedia(),
+      this.#transcriber.stop(),
+      this.#channel.stop(),
+    ]);
   }
 
   #announceDevices(): void {
-    if (this.#room.snapshot?.area !== "Live") return;
-    this.#room.publishDeviceList({
-      videoinput: [{ id: "matrix-camera", label: "Matrix captions" }],
-      audioinput: [{ id: "silent-mic", label: "Silent microphone" }],
-      audiooutput: [],
-    });
-    this.#room.publishDeviceState({
-      audioinput: {
-        current: "silent-mic",
-        pending: null,
-        paused: false,
-        echoCancellation: false,
-        noiseSuppression: false,
-      },
-      videoinput: { current: "matrix-camera", pending: null, paused: false },
-      audiooutput: { current: null, pending: null, paused: true },
-    });
+    if (this.#room.snapshot.area !== "Live") return;
+    announceCaptionDevices(this.#room.localParticipant, "matrix-camera", "Matrix captions");
   }
 
   #update(state: JsonObject): void {

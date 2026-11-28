@@ -59,7 +59,7 @@ export async function createCaptionMedia(video: {
   await captureAudio.resume();
 
   const remotes = new Map<string, { track?: MediaStreamTrack; state?: RTCPeerConnectionState }>();
-  let hostId: string | undefined;
+  let participantId: string | undefined;
   let stopped = false;
   let available = true;
   let generation = 0;
@@ -79,6 +79,7 @@ export async function createCaptionMedia(video: {
   };
   const stopCapture = () => {
     if (!capture) return;
+
     const previous = capture;
     capture = undefined;
     previous.worklet.onprocessorerror = null;
@@ -99,10 +100,12 @@ export async function createCaptionMedia(video: {
     emit({ type: "audio.failed", participantId: id });
   };
   const startCapture = () => {
-    if (stopped || !available || !hostId || capture) return;
-    const remote = remotes.get(hostId);
+    if (stopped || !available || !participantId || capture) return;
+
+    const id = participantId;
+    const remote = remotes.get(id);
     if (!remote?.track || remote.state !== "connected") return;
-    const id = hostId;
+
     const source = captureAudio.createMediaStreamSource(new MediaStream([remote.track]));
     const worklet = new AudioWorkletNode(captureAudio, "host-pcm", {
       channelCount: 1,
@@ -112,8 +115,10 @@ export async function createCaptionMedia(video: {
     player.srcObject = new MediaStream([remote.track]);
     document.body.append(player);
     capture = { id, source, worklet, player };
+
     worklet.port.onmessage = (event) => {
       if (stopped || capture?.id !== id) return;
+
       const samples = event.data as Float32Array;
       video.update({
         listening: true,
@@ -124,7 +129,7 @@ export async function createCaptionMedia(video: {
         dropping = true;
         return;
       }
-      // Keep Float32 PCM throughout. The header identifies the selected host generation.
+      // The generation identifies frames from a previous speaker still in transit.
       const packet = new Uint8Array(4 + samples.byteLength);
       new DataView(packet.buffer).setUint32(0, generation, true);
       packet.set(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength), 4);
@@ -147,15 +152,20 @@ export async function createCaptionMedia(video: {
   const source: BrowserMediaSource = {
     stream,
     update(change) {
-      if ("hostId" in change) {
-        const nextId = typeof change.hostId === "string" ? change.hostId : undefined;
-        if (nextId !== hostId) {
+      if ("participantId" in change) {
+        const nextId = typeof change.participantId === "string" ? change.participantId : undefined;
+        if (nextId !== participantId) {
           stopCapture();
-          hostId = nextId;
+          participantId = nextId;
           generation = Number(change.generation);
           waitingForAck = false;
           dropping = false;
-          video.update({ hostPresent: Boolean(hostId), caption: "", listening: false, level: 0 });
+          video.update({
+            hostPresent: Boolean(participantId),
+            caption: "",
+            listening: false,
+            level: 0,
+          });
         }
       }
       if (change.transcriptionAvailable === false) {
@@ -167,6 +177,7 @@ export async function createCaptionMedia(video: {
     },
     onRemoteTrack(id, track) {
       if (track.kind !== "audio") return;
+
       const remote = remotes.get(id) ?? {};
       if (remote.track !== track && capture?.id === id) stopCapture();
       remote.track = track;
@@ -190,6 +201,7 @@ export async function createCaptionMedia(video: {
     },
     async stop() {
       if (stopped) return;
+
       stopped = true;
       stopCapture();
       socket.close();

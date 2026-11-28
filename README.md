@@ -79,13 +79,13 @@ pnpm add /absolute/path/to/live-session-sdk/sdk
 import { defineAgent, runAgent } from "@shutter-studio/live-session-sdk";
 
 const agent = defineAgent({
-  entry: async ctx => {
-    ctx.room.on("room.joined", ({ data }) => {
-      console.log("Participant joined:", data.cid, data.r);
+  entry: async ({ room }) => {
+    room.on("participantJoined", participant => {
+      console.log("Participant joined:", participant.id, participant.role);
     });
 
-    ctx.room.on("recording.started", ({ data }) => {
-      console.log("Recording started:", data.id);
+    room.on("roomRecordingChanged", snapshot => {
+      console.log("Active recording:", snapshot.recording?.id);
     });
   },
 });
@@ -146,9 +146,9 @@ The guest invite opens the latest session for the shoot. On a deployment with
 Rooms API-key support, join as Host using the same credentials:
 
 ```ts
-const host = new LiveSessionClient({ ...access, ...session });
-await host.connect();
-await host.knock();
+const host = new LiveSessionClient(access);
+const room = await host.joinAsHost(session.roomId);
+console.log(room.localParticipant.role, room.snapshot.area);
 // When finished:
 await host.close();
 ```
@@ -160,17 +160,12 @@ Use `LiveSessionClient` when you want to manage the connection and lifecycle you
 ```ts
 import { LiveSessionClient } from "@shutter-studio/live-session-sdk";
 
-const client = new LiveSessionClient(guestUrl, { name: "My participant" });
-const unsubscribe = client.onEvent(({ type, participantId }) => {
-  console.log(type, participantId);
-});
+const client = new LiveSessionClient({ name: "My participant" });
+const room = await client.joinAsGuest(guestUrl);
+const unsubscribe = room.on("participantNameChanged", p => console.log(p.name));
 
-await client.connect(); // Join Setup.
-const room = await client.knock(); // Request admission to Live.
-console.log(room.area);
-
-if (room.area === "Live") {
-  client.publish("agent.status", { state: "ready" });
+if (room.snapshot.area === "Live") {
+  room.protocol.publish("agent.status", { state: "ready" });
 }
 
 // When finished:
@@ -178,9 +173,30 @@ unsubscribe();
 client.disconnect();
 ```
 
-`snapshot` contains the current room state. `publish(type, data, recipientId?)`
+`joinAsGuest()` and `joinAsHost()` return a `Room`. A guest can still be in
+`WaitingRoom` when the promise resolves. Keep the room handle: its getters
+reflect later admission and resume. To prepare media in Setup before requesting
+admission, use the lower-level `client.connect()` and `client.knock()`.
+`room.protocol.publish(type, data, recipientId?)`
 sends a participant event in Live, optionally addressed to one participant.
 Publishing has no acknowledgement.
+
+`room.connectionState` describes signaling. `room.snapshot.area` describes the
+last admission decision. A guest can be connected in `WaitingRoom`, or
+reconnecting with a last-known area of `Live`. Read the current state first;
+the event reports later transitions.
+
+```ts
+showConnection(room.connectionState);
+const off = room.on("connectionStateChanged", (state, reason) => showConnection(state, reason));
+
+// Optional: wait only if the next operation requires Live admission.
+await room.waitUntilLive({ signal });
+```
+
+Aborting the wait leaves the connection alone. A terminal disconnect rejects
+pending waits and supplies a reason to the event listener, such as `localLeave`,
+`roomClosed`, or `resumeFailed`.
 
 The client reconnects after transport loss and resumes the existing session.
 It emits `reconnecting` during recovery and `joined` with the refreshed snapshot
@@ -191,26 +207,61 @@ Disconnect, room closure, duplicate-session and protocol rejection stop the
 client. Create a new client for a new connection.
 Use `await client.close()` to also wait for media shutdown.
 
-### Commands and events
+### Read room state
 
-Both APIs support:
+Direct joins and managed agent entry provide the same `Room` interface.
+`room.snapshot` is read-only. `participants` is keyed by Live participant ID
+and includes `selfId`. `room.localParticipant` is the current participant;
+`room.remoteParticipants` is a live map of `RemoteParticipant` objects, keyed
+by the same ID. `room.getParticipantById(id)` looks up either kind and returns
+`undefined` for an unknown ID. Keep a participant handle to follow changes.
+Keep `participant.state` for an immutable point-in-time view. After a remote
+participant leaves, its handle retains its last state; rejoining creates a new handle.
+The SDK updates the snapshot before notifying listeners. Repeated reads and
+duplicate reports return the same object; an older snapshot never changes.
 
 ```ts
-room.on("room.left", ({ data }) => console.log("Participant left:", data.cid));
-room.on("layout.changed", event => handleLayout(event.data));
-room.onEvent(event => handleAnyEvent(event));
+for (const participant of room.remoteParticipants.values()) {
+  console.log(participant.name, participant.selectedDevices?.audioinput.current);
+}
+const unsubscribe = room.on("participantSelectedDeviceChanged", (participant, kind) => {
+  console.log(participant.id, kind, participant.selectedDevices?.[kind].current);
+});
+```
 
-const response = await room.command("custom-command", { setting: "value" });
-room.sendCommand("custom-notification", { setting: "value" });
+Use `roomStateChanged` for the whole snapshot or `roomRecordingChanged` for
+the room's active take. Participant events carry the affected participant:
+`participantJoined`, `participantLeft`, `participantNameChanged`,
+`participantRoleChanged`, `participantRecordingChanged`, `participantDevicesChanged`,
+`participantSelectedDevicesChanged`, `participantBatteryChanged`, and
+`participantStorageChanged`. `participantLeft` carries the departed handle.
+For event-time values in an asynchronous participant listener, use
+`room.onStateChange(...)`, which delivers immutable snapshots.
+
+The first snapshot emits `roomStateChanged`. Later admission and resume replies
+reconcile membership and visible state. Unreported or scope-filtered fields are
+`null`; a reported empty device list is `[]`. The room's active recording and
+an individual recorder's status are separate. Live does not include remote
+recorder status on resume, so it stays unknown until reported again.
+The snapshot remains readable as last-known state after disconnect.
+
+### Commands and events
+
+Read `room.snapshot` for current state. Use `room.protocol` for custom commands and wire events:
+
+```ts
+room.protocol.on("layout.changed", event => handleLayout(event.data));
+room.protocol.onEvent(event => handleAnyEvent(event));
+
+const response = await room.protocol.command("custom-command", { setting: "value" });
+room.protocol.sendCommand("custom-notification", { setting: "value" });
 
 room.startRecording();
 room.stopRecording();
 ```
 
-Here `room` is `ctx.room` or a `LiveSessionClient`.
-`on()` filters events by name and types established protocol payloads.
-`onEvent()` receives all events. Custom event names and payloads pass through;
-`snapshot` supplies the state of participants already in the room.
+`protocol.on()` filters events by name and types established protocol payloads.
+`protocol.onEvent()` receives all wire and lifecycle events.
 
 Use `command()` only for commands with server replies. `sendCommand()` sends
 without awaiting a reply. Recording commands are send-only: listen for
@@ -237,14 +288,14 @@ Load that script when starting media:
 ```ts
 import { readFile } from "node:fs/promises";
 
-await client.startMedia({
+await room.localParticipant.startMedia({
   sourceScript: await readFile("./my-browser-source.js", "utf8"),
   initialState: { message: "Ready" },
   onEvent: event => console.log(event),
 });
 
-await client.updateMedia({ message: "Updated" });
-await client.stopMedia(); // Leave signaling connected.
+await room.localParticipant.updateMedia({ message: "Updated" });
+await room.localParticipant.stopMedia(); // Leave signaling connected.
 ```
 
 `updateMedia()` calls the source's `update()` method. The browser source can

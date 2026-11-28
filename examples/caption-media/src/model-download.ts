@@ -28,8 +28,10 @@ export async function ensureModelFiles(
     AbortSignal.timeout(30 * 60_000),
   ]);
   await mkdir(directory, { recursive: true });
+
   for (const file of files) {
     signal.throwIfAborted();
+
     const target = join(directory, file.name);
     let existing;
     try {
@@ -48,6 +50,7 @@ export async function ensureModelFiles(
       options.onProgress?.({ file: file.name, received: 0, total: file.size });
       const response = await fetch(file.url, { signal });
       if (!response.ok || !response.body) throw new Error("Model download was rejected");
+
       const hash = createHash("sha256");
       let received = 0;
       let lastProgress = 0;
@@ -58,6 +61,7 @@ export async function ensureModelFiles(
             done(new Error("Model download exceeded expected size"));
             return;
           }
+
           hash.update(chunk);
           const progress = Math.floor((received / file.size) * 10);
           if (progress > lastProgress) {
@@ -67,16 +71,19 @@ export async function ensureModelFiles(
           done(null, chunk);
         },
       });
+
       await pipeline(
         Readable.fromWeb(response.body as ReadableStream),
         meter,
         createWriteStream(temporary, { flags: "wx" }),
         { signal },
       );
+
       if (received !== file.size || hash.digest("hex") !== file.sha256) {
         throw new Error("Model download failed SHA-256 or size verification");
       }
       signal.throwIfAborted();
+
       // A same-directory hard link publishes atomically without overwriting an existing file.
       await link(temporary, target);
     } finally {

@@ -42,17 +42,19 @@ export class ParakeetTranscriber {
     onTranscript: (result: Transcript) => void,
     log: (operation: string, error?: boolean) => void = () => {},
   ) {
+    const threads = options.numThreads ?? 2;
+    if (!Number.isInteger(threads) || threads < 1 || threads > 16)
+      throw new Error("STT threads must be between 1 and 16");
+
     this.#options = options;
     this.#onTranscript = onTranscript;
     this.#log = log;
     this.#segmenter = new SpeechSegmenter((samples) => this.#submit(samples));
-    const threads = options.numThreads ?? 2;
-    if (!Number.isInteger(threads) || threads < 1 || threads > 16)
-      throw new Error("STT threads must be between 1 and 16");
   }
 
   async start(): Promise<void> {
     if (this.#started || this.#stopped) throw new Error("Transcriber already started or stopped");
+
     this.#started = true;
     this.#log("stt.model.loading");
     try {
@@ -67,6 +69,7 @@ export class ParakeetTranscriber {
         if (!file.isFile() || !file.size) throw new Error("Invalid model file");
       }
       if (this.#stopped) throw new Error("Transcriber stopped");
+
       const worker = new Worker(new URL("./parakeet-worker.js", import.meta.url), {
         workerData: { modelDirectory, numThreads: this.#options.numThreads ?? 2 },
         stdout: true,
@@ -101,16 +104,8 @@ export class ParakeetTranscriber {
             clearTimeout(timer);
             this.#ready = true;
             resolveReady();
-          } else if (message.type === "result" && this.#active && this.#active.id === message.id) {
-            const active = this.#active;
-            this.#active = undefined;
-            if (!this.#stopped && active.generation === this.#generation && message.text) {
-              this.#log("stt.transcript.ready");
-              this.#onTranscript({ participantId: active.participantId, text: message.text });
-            }
-            const pending = this.#pending;
-            this.#pending = undefined;
-            if (pending && !this.#stopped) this.#submit(pending);
+          } else if (message.type === "result") {
+            this.#finishUtterance(message.id, message.text);
           }
         });
       });
@@ -122,6 +117,21 @@ export class ParakeetTranscriber {
         "Unable to load local Parakeet; check model files and optional sherpa-onnx-node installation",
       );
     }
+  }
+
+  #finishUtterance(id: number, text: string): void {
+    const active = this.#active;
+    if (!active || active.id !== id) return;
+
+    this.#active = undefined;
+    if (!this.#stopped && active.generation === this.#generation && text) {
+      this.#log("stt.transcript.ready");
+      this.#onTranscript({ participantId: active.participantId, text });
+    }
+
+    const pending = this.#pending;
+    this.#pending = undefined;
+    if (pending && !this.#stopped) this.#submit(pending);
   }
 
   accept(frame: HostAudioFrame): void {
@@ -152,6 +162,7 @@ export class ParakeetTranscriber {
 
   stop(): Promise<void> {
     if (this.#shutdown) return this.#shutdown;
+
     this.#stopped = true;
     this.#ready = false;
     this.reset();
@@ -169,11 +180,13 @@ export class ParakeetTranscriber {
       this.#pending = samples;
       return;
     }
+    this.#id++;
     this.#active = {
-      id: ++this.#id,
+      id: this.#id,
       generation: this.#generation,
       participantId: this.#participantId,
     };
+
     this.#log("stt.utterance.started");
     this.#worker!.postMessage({ id: this.#id, samples }, [samples.buffer as ArrayBuffer]);
   }

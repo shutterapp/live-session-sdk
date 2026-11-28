@@ -14,10 +14,12 @@ export class SpeechSegmenter {
   accept(samples: Float32Array): void {
     const energy = samples.reduce((sum, value) => sum + value * value, 0) / samples.length;
     const speech = energy >= 0.006 ** 2;
+
     if (!this.#frames.length && !speech) {
       this.#previous = samples.slice();
       return;
     }
+
     if (!this.#frames.length && this.#previous.length) {
       this.#frames.push(this.#previous);
       this.#samples += this.#previous.length;
@@ -26,6 +28,7 @@ export class SpeechSegmenter {
     this.#samples += samples.length;
     this.#voiced += speech ? samples.length : 0;
     this.#silence = speech ? 0 : this.#silence + samples.length;
+
     if (this.#silence >= 9_600 || this.#samples >= 128_000) this.flush();
   }
 

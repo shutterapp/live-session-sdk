@@ -5,6 +5,7 @@ export interface GuestSessionAddress {
   guestToken: string;
 }
 
+/** Parse a full guest invitation without joining. The result includes the guest token; keep it out of logs. */
 export function parseGuestUrl(input: string): GuestSessionAddress {
   let url: URL;
   try {

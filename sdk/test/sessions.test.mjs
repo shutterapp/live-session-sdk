@@ -141,8 +141,9 @@ test("host joins with an explicit base URL, room ID and API token", async (t) =>
   const client = new LiveSessionClient({ baseUrl: peer.baseUrl, apiToken: "test-key" });
   t.after(() => client.close());
   const room = await client.joinAsHost("studio-room");
-  assert.equal(room.area, "Live");
-  assert.equal(room.self.r, "Host");
+  assert.equal(room.snapshot.area, "Live");
+  assert.equal(room.localParticipant.role, "Host");
+  assert.equal(room, client.room);
   assert.equal(peer.requests[0].headers.authorization, "Bearer test-key");
   assert.equal(peer.requests[0].body.roomId, "studio-room");
   assert.equal("joinToken" in peer.requests[0].body, false);
@@ -162,8 +163,8 @@ test("joinAsGuest returns the server's waiting-room decision", async (t) => {
 
   const room = await client.joinAsGuest(peer.guestUrl);
 
-  assert.equal(room.area, "WaitingRoom");
-  assert.equal(room.self.r, "Guest");
+  assert.equal(room.snapshot.area, "WaitingRoom");
+  assert.equal(room.localParticipant.role, "Guest");
   assert.equal(peer.messages[0].name, "Visitor");
   assert.equal(peer.requests[0].headers.authorization, undefined);
 });

@@ -16,6 +16,23 @@ import {
 import type { MediaOptions, MediaPublisher } from "./media.js";
 import type { DeviceList, DeviceState } from "./devices.js";
 import {
+  bindRoom,
+  type DisconnectReason,
+  type Room,
+  type RoomConnectionState,
+  type RoomEventMap,
+} from "./room.js";
+import { ParticipantRoster } from "./participants.js";
+import {
+  hydrateRoom,
+  notifyRoomChanges,
+  updateReport,
+  updateRoom,
+  type RoomChangeHandler,
+  type RoomChangeMap,
+  type RoomState,
+} from "./room-state.js";
+import {
   apiBase,
   createSession,
   getGuestInviteUrl,
@@ -51,6 +68,12 @@ export interface ClientOptions {
   logger?: (entry: { level: "info" | "error"; operation: string }) => void;
 }
 
+type ChangeListener = (
+  name: keyof RoomEventMap,
+  snapshot: RoomChangeMap[keyof RoomChangeMap] | undefined,
+  args: RoomEventMap[keyof RoomEventMap],
+) => void | Promise<void>;
+
 interface PendingRequest {
   cmd: string;
   resolve: (data: unknown) => void;
@@ -58,13 +81,23 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** Owns the signaling connection for one session. Create another client to join again after leaving. */
 export class LiveSessionClient {
   #address?: SessionAddress;
   #access?: ApiAccess;
   #hostToken?: string;
   #options: ClientOptions;
   #connection?: ConnectionManager;
+  #connectionState: RoomConnectionState = "disconnected";
+  /** Signaling state. A successful resume becomes connected after the room has been reconciled. */
+  get connectionState(): RoomConnectionState {
+    return this.#connectionState;
+  }
   #snapshot?: RoomSnapshot;
+  #roomState?: RoomState;
+  #room?: Room;
+  #participants = new ParticipantRoster();
+  #changeListeners = new Set<ChangeListener>();
   #deviceId?: string;
   #accessToken?: string;
   #media?: MediaPublisher;
@@ -75,6 +108,7 @@ export class LiveSessionClient {
   #mid = 0;
   #latency = 0;
   #clockOffsetMs = 0;
+  /** Estimated server time minus local time, in milliseconds. Zero until a heartbeat supplies a sample. */
   get clockOffsetMs(): number {
     return this.#clockOffsetMs;
   }
@@ -83,7 +117,9 @@ export class LiveSessionClient {
   #closed = false;
   #abort = new AbortController();
 
+  /** Create an unconnected client. Supply API access to create sessions or join as host. */
   constructor(options?: ClientOptions | (ClientOptions & ApiAccess));
+  /** Preselect a guest invitation or host session for the lower-level `connect()` and `knock()` flow. */
   constructor(target: string | HostSession, options?: ClientOptions);
   constructor(
     target: string | HostSession | ClientOptions | (ClientOptions & ApiAccess) = {},
@@ -103,11 +139,13 @@ export class LiveSessionClient {
     }
   }
 
+  /** Selected session address. Throws before a target is chosen; a guest address contains a credential. */
   get address(): SessionAddress {
     if (!this.#address) throw new Error("Choose a session with joinAsHost() or joinAsGuest()");
     return this.#address;
   }
 
+  /** Create a session using configured API access. Pass its `roomId` to `joinAsHost()`. */
   async createSession(title: string, options?: CreateSessionOptions) {
     return createSession(this.#apiAccess(), title, options);
   }
@@ -117,6 +155,7 @@ export class LiveSessionClient {
     return getGuestInviteUrl(this.#apiAccess(), shootId);
   }
 
+  /** Fetch the latest session links and settings for a shoot without connecting to Live. */
   async getSession(shootId: string) {
     return getSession(this.#apiAccess(), shootId);
   }
@@ -131,13 +170,15 @@ export class LiveSessionClient {
     return this.#access;
   }
 
-  async joinAsHost(roomId: string): Promise<RoomSnapshot> {
+  /** Join with configured API access and return a live room handle. Use the room ID, not the shoot ID. */
+  async joinAsHost(roomId: string): Promise<Room> {
     this.#requireUnused();
     this.#setHost({ ...this.#apiAccess(), roomId });
     return this.#connectAndKnock();
   }
 
-  async joinAsGuest(inviteUrl: string): Promise<RoomSnapshot> {
+  /** Join using the full guest invitation. The room can still be in WaitingRoom when this resolves. */
+  async joinAsGuest(inviteUrl: string): Promise<Room> {
     this.#requireUnused();
     this.#address = parseGuestUrl(inviteUrl);
     this.#hostToken = undefined;
@@ -156,10 +197,11 @@ export class LiveSessionClient {
     this.#hostToken = target.apiToken;
   }
 
-  async #connectAndKnock(): Promise<RoomSnapshot> {
+  async #connectAndKnock(): Promise<Room> {
     await this.connect();
     try {
-      return await this.knock();
+      await this.knock();
+      return this.room!;
     } catch (error) {
       await this.close();
       throw error;
@@ -172,13 +214,21 @@ export class LiveSessionClient {
     if (this.#closed) throw new Error("Client is closed");
   }
 
-  get snapshot(): RoomSnapshot | undefined {
-    return this.#snapshot;
+  /** Latest immutable snapshot; remains readable as last-known state after disconnect. */
+  get roomState(): RoomState | undefined {
+    return this.#roomState;
   }
+  /** The same room handle returned by the join methods, available after the first join response. */
+  get room(): Room | undefined {
+    if (!this.#roomState) return undefined;
+    return (this.#room ??= bindRoom(this, this.#participants, this.#onRoomEvent.bind(this)));
+  }
+  /** Device ID from the credential exchange, if supplied. Distinct from the participant ID. */
   get deviceId(): string | undefined {
     return this.#deviceId;
   }
 
+  /** Listen for all wire and connection events, including events during join. Returns an unsubscribe function. */
   onEvent(listener: EventHandler): () => void {
     this.#listeners.add(listener);
     return () => {
@@ -186,6 +236,33 @@ export class LiveSessionClient {
     };
   }
 
+  /** Subscribe to immutable state changes. Register before connecting to observe the initial snapshot. */
+  onStateChange<K extends keyof RoomChangeMap>(
+    type: K,
+    listener: RoomChangeHandler<K>,
+  ): () => void {
+    return this.#listenForChange((name, value) => {
+      if (name === type) return listener(value as RoomChangeMap[K]);
+    });
+  }
+
+  #onRoomEvent<K extends keyof RoomEventMap>(
+    type: K,
+    listener: (...args: RoomEventMap[K]) => void | Promise<void>,
+  ) {
+    return this.#listenForChange((name, _value, args) => {
+      if (name === type) return listener(...(args as RoomEventMap[K]));
+    });
+  }
+
+  #listenForChange(handler: ChangeListener): () => void {
+    this.#changeListeners.add(handler);
+    return () => {
+      this.#changeListeners.delete(handler);
+    };
+  }
+
+  /** Listen by wire or connection event name. Use `room.on()` for typed participant changes. */
   on<T extends string>(type: T, listener: EventHandler<T>): () => void {
     return this.onEvent((event) => {
       if (event.type === type) return listener(event as SessionEvent<T>);
@@ -215,7 +292,7 @@ export class LiveSessionClient {
     this.#log("room.command.sent");
   }
 
-  /** Confirmation arrives through recording events; permissions are server-owned. */
+  /** Request a room recording. Live checks permissions and reads only the first `onBehalfOf` ID. No acknowledgement. */
   startRecording(options: { onBehalfOf?: string[] } = {}): void {
     this.sendCommand(
       "record-start",
@@ -223,15 +300,17 @@ export class LiveSessionClient {
     );
   }
 
+  /** Request a room-wide stop. The optional ID reports which take the caller believes is active. */
   stopRecording(id?: string): void {
     this.sendCommand("record-stop", id ? { id } : {});
   }
 
   /** Joins Setup; knock() requests entry to Live. A client instance is single-use. */
-  async connect(): Promise<RoomSnapshot> {
+  async connect(): Promise<RoomState> {
     this.#requireUnused();
     if (!this.#address) throw new Error("Choose a session with joinAsHost() or joinAsGuest()");
     this.#started = true;
+    this.#setConnectionState("connecting");
     try {
       const roomsUrl = this.#options.roomsUrl ?? `${this.address.baseUrl}/api/rooms/v2/join-room`;
       const httpUrl = new URL(roomsUrl);
@@ -258,22 +337,24 @@ export class LiveSessionClient {
       if (this.#closed) throw new Error("Client is closed");
       this.#log("websocket.connecting");
       await this.#open(url.toString(), joined.credentials);
-      return this.#snapshot!;
+      return this.#roomState!;
     } catch (error) {
       this.#log("connection.failed", "error");
-      this.#shutdown();
+      this.#shutdown("connectionFailed");
       throw error;
     }
   }
 
-  async knock(): Promise<RoomSnapshot> {
+  /** Request admission after `connect()`. Check the returned area: the server may place you in WaitingRoom. */
+  async knock(): Promise<RoomState> {
     this.#requireJoined();
     // Live replies to knock with cmd=join; correlation is by rid, not command name.
     await this.#request("knock", {});
     this.#log("room.knocked");
-    return this.#snapshot!;
+    return this.#roomState!;
   }
 
+  /** Announce local devices in Live. Omit the recipient ID to broadcast to eligible participants. */
   publishDeviceList(devices: DeviceList, recipientId?: string): void {
     const list = (["videoinput", "audioinput", "audiooutput", "videooutput"] as const).flatMap(
       (kind) => (devices[kind] ?? []).map(({ id, label }) => ({ id, label, kind })),
@@ -281,6 +362,7 @@ export class LiveSessionClient {
     this.publish("device.devices.list", list, recipientId);
   }
 
+  /** Report the complete local device selections in Live, optionally to a single participant. */
   publishDeviceState(state: DeviceState, recipientId?: string): void {
     this.publish("device.devices.state", state, recipientId);
   }
@@ -290,6 +372,8 @@ export class LiveSessionClient {
     this.#requireJoined();
     if (this.#snapshot?.area !== "Live") throw new Error("Participant must be in Live to publish");
     this.#send("pub", { type, data, ...(recipientId ? { cid: recipientId } : {}) });
+    if (this.#roomState)
+      this.#setRoomState(updateReport(this.#roomState, this.#roomState.selfId, type, data));
     this.#log("participant.event.sent");
   }
 
@@ -307,8 +391,19 @@ export class LiveSessionClient {
           options.iceUrl ?? `${this.address.baseUrl}/api/legacy-rooms/ice`,
         ));
       this.#requireJoined();
+      const client = this;
       this.#media = new MediaPublisher(
-        this,
+        {
+          address: this.address,
+          get clockOffsetMs() {
+            return client.clockOffsetMs;
+          },
+          get snapshot() {
+            return client.#snapshot;
+          },
+          onEvent: this.onEvent.bind(this),
+          publish: this.publish.bind(this),
+        },
         iceServers,
         (operation, error) => this.#log(operation, error ? "error" : "info"),
         options,
@@ -327,6 +422,7 @@ export class LiveSessionClient {
     }
   }
 
+  /** Stop local media without disconnecting. Await this to finish recorder cleanup. */
   async stopMedia(): Promise<void> {
     if (!this.#media) {
       await this.#stoppingMedia;
@@ -338,12 +434,14 @@ export class LiveSessionClient {
     await this.#stoppingMedia;
   }
 
+  /** Pass state to the running browser source. Rejects if media has not started. */
   async updateMedia(state: JsonObject): Promise<void> {
     this.#requireJoined();
     if (!this.#media) throw new Error("Media is not started");
     await this.#media.update(state);
   }
 
+  /** Leave without closing the room for others. Use `await close()` to wait for media cleanup. */
   disconnect(): void {
     this.#leave(false);
   }
@@ -363,7 +461,7 @@ export class LiveSessionClient {
         this.#log(closeRoom ? "room.close.requested" : "room.left");
       }
     } finally {
-      this.#shutdown();
+      this.#shutdown(closeRoom ? "roomClosed" : "localLeave");
     }
   }
 
@@ -484,7 +582,7 @@ export class LiveSessionClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         reject(new Error("WebSocket connection timed out"));
-        this.#shutdown();
+        this.#shutdown("connectionFailed");
       }, this.#options.timeoutMs ?? 15_000);
       const connection = new AlwaysConnected(
         () => {
@@ -525,7 +623,7 @@ export class LiveSessionClient {
               return false;
             clearTimeout(timer);
             reject(error);
-            this.#shutdown();
+            this.#shutdown(this.#snapshot ? "resumeFailed" : "connectionFailed");
             return false;
           }
         },
@@ -540,16 +638,19 @@ export class LiveSessionClient {
       connection.addEventListener("connectiontimeout", () => {
         if (this.#snapshot) return;
         reject(new Error("Live join response timed out"));
-        this.#shutdown();
+        this.#shutdown("connectionFailed");
       });
       connection.addEventListener("statechange", (event) => {
         const { state } = event as ConnectionStateChangeEvent;
+        if (this.#closed) return;
         if (state === ConnectionState.Reconnecting) {
           this.#rejectPending();
+          this.#setConnectionState("reconnecting");
           this.#log("websocket.reconnecting");
           this.#emit({ type: "reconnecting", data: {} });
         } else if (state === ConnectionState.Connected) {
           clearTimeout(timer);
+          this.#setConnectionState("connected");
           this.#log("room.joined");
           this.#emit({ type: "joined", data: this.#snapshot });
           resolve();
@@ -600,12 +701,12 @@ export class LiveSessionClient {
       message = JSON.parse(String(raw));
     } catch {
       this.#log("protocol.invalid-json", "error");
-      this.#shutdown();
+      this.#shutdown("protocolError");
       return;
     }
     if (!object(message)) {
       this.#log("protocol.invalid-message", "error");
-      this.#shutdown();
+      this.#shutdown("protocolError");
       return;
     }
     if (message.type === "resp") {
@@ -617,43 +718,82 @@ export class LiveSessionClient {
           request.reject(new Error("Live command was rejected by the server"));
         else if (["join", "resume", "knock"].includes(request.cmd)) {
           try {
-            this.#snapshot = this.#readSnapshot(message.data);
+            this.#acceptSnapshot(message.data);
             request.resolve(this.#snapshot);
             if (request.cmd === "knock") this.#emit({ type: "joined", data: this.#snapshot });
           } catch (error) {
             request.reject(error instanceof Error ? error : new Error("Invalid room snapshot"));
-            if (request.cmd === "knock") this.#shutdown();
+            if (request.cmd === "knock") this.#shutdown("protocolError");
           }
         } else request.resolve(message.data);
       } else if (message.cmd === "join" || message.cmd === "resume") {
         try {
-          this.#snapshot = this.#readSnapshot(message.data);
+          this.#acceptSnapshot(message.data);
           this.#log("room.joined");
           this.#emit({ type: "joined", data: this.#snapshot });
         } catch {
           this.#log("protocol.invalid-admission", "error");
-          this.#shutdown();
+          this.#shutdown("protocolError");
         }
       }
       return;
     }
     const payload = object(message.event) ? message.event : message;
     if (typeof payload.type !== "string") return;
+    const sender = message.p ?? payload.p;
     const event: SessionEvent = {
       type: payload.type,
       data: payload.data,
-      ...(typeof message.p === "string" ? { participantId: message.p } : {}),
+      ...(typeof sender === "string" ? { participantId: sender } : {}),
     };
     this.#updateSnapshot(event);
+    if (this.#roomState) this.#setRoomState(updateRoom(this.#roomState, event));
     this.#emit(event);
-    if (event.type === "room.closed" || event.type === "duplicate-session") this.#shutdown();
+    if (event.type === "room.closed") this.#shutdown("roomClosed");
+    if (event.type === "duplicate-session") this.#shutdown("duplicateSession");
   }
 
-  #readSnapshot(data: unknown): RoomSnapshot {
+  #acceptSnapshot(data: unknown): void {
     const snapshot = roomSnapshot(data);
     if (this.#hostToken && snapshot.self.r !== "Host")
       throw new Error("Live did not authorize Host access");
-    return snapshot;
+    this.#snapshot = snapshot;
+    this.#setRoomState(hydrateRoom(snapshot, this.#roomState));
+  }
+
+  #setRoomState(next: RoomState): void {
+    const previous = this.#roomState;
+    if (previous === next) return;
+
+    const departed = this.#participants.update(next, this);
+    this.#roomState = next;
+
+    notifyRoomChanges(previous, next, (name, value) => {
+      let args: RoomEventMap[keyof RoomEventMap];
+      if ("selfId" in value) {
+        args = [value];
+      } else if ("participant" in value) {
+        args = [this.#participants.getParticipantById(value.participant.id)!, value.kind];
+      } else if (name === "participantLeft") {
+        args = [departed.get(value.id)!];
+      } else {
+        args = [this.#participants.getParticipantById(value.id)!];
+      }
+
+      this.#notifyChange(name, value, args);
+    });
+  }
+
+  #notifyChange(...change: Parameters<ChangeListener>): void {
+    for (const listener of this.#changeListeners) {
+      try {
+        void Promise.resolve(listener(...change)).catch(() =>
+          this.#log("event.handler.failed", "error"),
+        );
+      } catch {
+        this.#log("event.handler.failed", "error");
+      }
+    }
   }
 
   #updateSnapshot(event: SessionEvent): void {
@@ -718,9 +858,16 @@ export class LiveSessionClient {
       throw new Error("Command arguments cannot override protocol fields");
   }
 
-  #shutdown(): void {
+  #setConnectionState(state: RoomConnectionState, reason?: DisconnectReason): void {
+    if (state === this.#connectionState) return;
+    this.#connectionState = state;
+    this.#notifyChange("connectionStateChanged", undefined, [state, reason]);
+  }
+
+  #shutdown(reason: DisconnectReason): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#setConnectionState("disconnected", reason);
     void this.stopMedia().catch(() => this.#log("media.stop.failed", "error"));
     this.#accessToken = undefined;
     this.#abort.abort();

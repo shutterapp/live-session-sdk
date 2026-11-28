@@ -112,7 +112,7 @@ test(
 
     assert.ok(operations.includes("media.source.started"));
     assert.ok(operations.includes("media.stopped"));
-    assert.equal(client.snapshot.area, "Live");
+    assert.equal(client.room.snapshot.area, "Live");
     assert.equal(message.type, "test.after-media-stop");
   },
 );

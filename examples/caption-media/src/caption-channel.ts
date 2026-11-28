@@ -32,6 +32,7 @@ export class CaptionChannel {
   async start(): Promise<CaptionChannelConfig> {
     if (this.#server || this.#stopped)
       throw new Error("Caption channel already started or stopped");
+
     const token = randomBytes(32).toString("hex");
     const server = new WebSocketServer({
       host: "127.0.0.1",
@@ -41,6 +42,7 @@ export class CaptionChannel {
       verifyClient: ({ origin }: { origin: string }) => origin === "https://studio-media.invalid",
     });
     this.#server = server;
+
     server.on("connection", (socket) => {
       const authTimeout = setTimeout(() => socket.terminate(), 5_000);
       let authenticated = false;
@@ -68,9 +70,11 @@ export class CaptionChannel {
               socket.close(1008);
               return;
             }
+
             authenticated = true;
             clearTimeout(authTimeout);
             this.#socket = socket;
+
             socket.send(JSON.stringify({ type: "state", state: this.#state }));
             this.#log("caption.channel.connected");
             return;
@@ -78,9 +82,11 @@ export class CaptionChannel {
           if (binary) {
             // A host generation prevents queued audio being attributed to a replacement host.
             if (bytes.length !== 6_404) throw new Error("Invalid audio frame");
+
             const generation = bytes.readUInt32LE(0);
             const samples = new Float32Array(1_600);
             new Uint8Array(samples.buffer).set(bytes.subarray(4));
+
             this.#onAudio(generation, samples);
             socket.send(JSON.stringify({ type: "ack", generation }));
           } else {
@@ -106,6 +112,7 @@ export class CaptionChannel {
 
   update(state: JsonObject): void {
     if (this.#stopped) return;
+
     this.#state = { ...this.#state, ...state };
     if (this.#socket?.readyState === WebSocket.OPEN) {
       this.#socket.send(JSON.stringify({ type: "state", state }));
@@ -114,6 +121,7 @@ export class CaptionChannel {
 
   stop(): Promise<void> {
     if (this.#shutdown) return this.#shutdown;
+
     this.#stopped = true;
     this.#shutdown = new Promise<void>((resolve) => {
       if (!this.#server) {

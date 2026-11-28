@@ -18,7 +18,9 @@ test("exchanges the guest invitation and joins with returned credentials, not th
   const room = await client.connect();
 
   // Assert
-  assert.deepEqual(room, snapshot);
+  assert.equal(room.area, "Setup");
+  assert.equal(room.selfId, self.cid);
+  assert.equal(room, client.room.snapshot);
   assert.equal(client.deviceId, "device-agent");
   assert.deepEqual(
     peer.requests.map((r) => [r.method, r.path, r.body]),
@@ -55,7 +57,7 @@ test("knock accepts cmd=join and numeric rid and returns the server's Live area"
   const room = await client.knock();
 
   assert.equal(room.area, "Live");
-  assert.deepEqual(room.pts, [self]);
+  assert.deepEqual(Object.keys(room.participants), [self.cid]);
   assert.deepEqual(peer.messages.at(-1), { cmd: "knock", mid: "2" });
 });
 
@@ -85,7 +87,7 @@ test("normalizes wrapped recording events and exposes remote participant state",
   const event = await received;
 
   assert.deepEqual(event, { type: "recording.started", data: { id: "42", tracks: {} } });
-  assert.deepEqual(client.snapshot.recording, { id: "42", tracks: {} });
+  assert.deepEqual(client.room.snapshot.recording, { id: "42" });
 });
 
 test("publishes addressed participant events without waiting for a nonexistent acknowledgement", async (t) => {
@@ -209,7 +211,7 @@ test("participant join and leave notifications maintain the visible membership s
   );
   peer.send({ type: "room.joined", data: { ...self, cid: "300|10", uid: 300, did: 10 } });
   await joined;
-  assert.equal(client.snapshot.pts[0].cid, "300|10");
+  assert.equal(client.room.snapshot.participants["300|10"].id, "300|10");
   const left = new Promise((resolve) =>
     client.onEvent((e) => {
       if (e.type === "room.left") resolve(e);
@@ -219,7 +221,7 @@ test("participant join and leave notifications maintain the visible membership s
   peer.send({ type: "room.left", data: { cid: "300|10" } });
   await left;
 
-  assert.deepEqual(client.snapshot.pts, []);
+  assert.deepEqual(Object.keys(client.room.snapshot.participants), [self.cid]);
 });
 
 for (const [scenario, options, expected] of [
@@ -290,7 +292,7 @@ test(
     await resumed;
 
     assert.deepEqual(await resume, { cmd: "resume", mid: "3", sid: snapshot.sid });
-    assert.equal(client.snapshot.area, "Live");
+    assert.equal(client.room.snapshot.area, "Live");
     assert.equal(peer.requests.length, 1);
     assert.equal(peer.messages.filter((m) => m.cmd === "join").length, 1);
   },

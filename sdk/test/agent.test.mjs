@@ -24,7 +24,7 @@ test("managed runs enter Live before entry and remain alive after initialization
   const ctx = await ready.promise;
   const published = peer.waitFor("pub");
 
-  ctx.room.publish("agent.ready", {});
+  ctx.room.protocol.publish("agent.ready", {});
   const message = await published;
   shutdown.abort();
   await done;
@@ -64,6 +64,42 @@ test("waiting admission does not invoke entry until the server admits the partic
   assert.equal(ctx.room.snapshot.area, "Live");
 });
 
+test(
+  "managed agents can read the roster and unsubscribe from participant changes",
+  { timeout: 5000 },
+  async (t) => {
+    const peer = await sessionServer(t);
+    const ready = Promise.withResolvers();
+    const done = runAgent(
+      defineAgent({
+        entry: async (ctx) => {
+          ready.resolve(ctx);
+        },
+      }),
+      { guestUrl: peer.guestUrl },
+    );
+    const ctx = await ready.promise;
+    t.after(async () => {
+      ctx.shutdown();
+      await done;
+    });
+    const id = ctx.room.localParticipant.id;
+    const reports = [];
+    const unsubscribe = ctx.room.onStateChange("participantBatteryChanged", (p) => {
+      reports.push(p.battery.level);
+    });
+
+    ctx.room.protocol.publish("device.battery.status", { level: 80 });
+    unsubscribe();
+    ctx.room.protocol.publish("device.battery.status", { level: 79 });
+    ctx.shutdown();
+    await done;
+
+    assert.equal(ctx.room.snapshot.participants[id].battery.level, 79);
+    assert.deepEqual(reports, [80]);
+  },
+);
+
 test("entry failure runs every registered cleanup in reverse order and leaves the room", async (t) => {
   const peer = await sessionServer(t);
   const cleaned = [];
@@ -98,7 +134,7 @@ test("async application event failures reject the run and clean up its resources
         ctx.onShutdown(() => {
           cleaned = true;
         });
-        ctx.room.on("layout.changed", async (event) => {
+        ctx.room.protocol.on("layout.changed", async (event) => {
           received = event;
           throw new Error("Layout handler failed");
         });
@@ -129,7 +165,7 @@ test("room closure reaches application handlers and ends the run normally", asyn
   const done = runAgent(
     defineAgent({
       entry: async (ctx) => {
-        ctx.room.on("room.closed", async () => {
+        ctx.room.protocol.on("room.closed", async () => {
           notified = true;
         });
         ctx.onShutdown(() => {
@@ -194,7 +230,7 @@ test(
       defineAgent({
         entry: async (ctx) => {
           entries++;
-          ctx.room.on("joined", (event) => resumed.resolve(event));
+          ctx.room.protocol.on("joined", (event) => resumed.resolve(event));
           ready.resolve();
         },
       }),
