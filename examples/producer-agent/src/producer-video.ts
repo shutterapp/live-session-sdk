@@ -10,7 +10,10 @@ export function producerVideo() {
   const ctx = canvas.getContext("2d")!;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const blue = "#197bb8";
-  let caption = "", speaker = "", speakingUntil = 0, available = true;
+  let caption = "",
+    speaker = "",
+    speakingUntil = 0,
+    available = true;
   let outgoing: MediaStreamAudioSourceNode | undefined, meter: AnalyserNode | undefined;
   const samples = new Float32Array(1024);
   let voice = 0;
@@ -18,7 +21,10 @@ export function producerVideo() {
     const now = performance.now();
     const speaking = available && now < speakingUntil;
     const status = !available ? "Transcription offline" : speaking ? "Speaking" : "Listening";
-    canvas.setAttribute("aria-label", [promptLines.join("\n"), status, speaker, caption].filter(Boolean).join("\n"));
+    canvas.setAttribute(
+      "aria-label",
+      [promptLines.join("\n"), status, speaker, caption].filter(Boolean).join("\n"),
+    );
     ctx.fillStyle = blue;
     ctx.fillRect(0, 0, 1280, 720);
     let rms = 0;
@@ -27,20 +33,30 @@ export function producerVideo() {
       for (const sample of samples) rms += sample * sample;
       rms = Math.sqrt(rms / samples.length);
     }
-    const target = Math.min(1, Math.max(0, rms - .005) * 9);
-    voice += (target - voice) * (target > voice ? .65 : .28);
+    const target = Math.min(1, Math.max(0, rms - 0.005) * 9);
+    voice += (target - voice) * (target > voice ? 0.65 : 0.28);
     const motion = reducedMotion.matches ? 0 : voice;
-    const phase = reducedMotion.matches ? 0 : 2 * Math.PI * now / 2600;
-    const radius = 58 + (reducedMotion.matches ? 0 : 1.8 * Math.sin(2 * Math.PI * now / 2200)) + 11 * motion;
+    const phase = reducedMotion.matches ? 0 : (2 * Math.PI * now) / 2600;
+    const radius =
+      58 + (reducedMotion.matches ? 0 : 1.8 * Math.sin((2 * Math.PI * now) / 2200)) + 11 * motion;
     const wave = (amplitude: number, offset: number, color: string, width: number) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
       ctx.beginPath();
-      for (const [start, end] of [[0, 640 - radius], [640 + radius, 1280]] as const) {
+      for (const [start, end] of [
+        [0, 640 - radius],
+        [640 + radius, 1280],
+      ] as const) {
         for (let x = start; x < end; x += 3) {
           const envelope = Math.min(1, Math.max(0, Math.abs(x - 640) - radius) / 96);
-          const y = 360 + envelope * amplitude * Math.sin(x / 47 + phase + offset) * (.72 + .28 * Math.cos(x / 105));
-          if (x === start) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          const y =
+            360 +
+            envelope *
+              amplitude *
+              Math.sin(x / 47 + phase + offset) *
+              (0.72 + 0.28 * Math.cos(x / 105));
+          if (x === start) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
         }
         if (start === 0) ctx.lineTo(end, 360);
       }
@@ -53,11 +69,11 @@ export function producerVideo() {
     ctx.strokeStyle = "#a5d6ea";
     ctx.lineWidth = 2;
     ctx.stroke();
-    for (const offset of [0, .5]) {
+    for (const offset of [0, 0.5]) {
       const ripple = (phase / (2 * Math.PI) + offset) % 1;
       ctx.beginPath();
       ctx.arc(640, 360, radius + 46 * ripple, 0, 2 * Math.PI);
-      ctx.strokeStyle = `rgba(186, 222, 244, ${.38 * (1 - ripple)})`;
+      ctx.strokeStyle = `rgba(186, 222, 244, ${0.38 * (1 - ripple)})`;
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
@@ -80,7 +96,9 @@ export function producerVideo() {
 
       ctx.font = "400 32px system-ui, sans-serif";
       ctx.fillStyle = "#fff";
-      let inset = nameWidth + 12, y = 475, line = "";
+      let inset = nameWidth + 12,
+        y = 475,
+        line = "";
       for (const word of caption.trim().split(/\s+/)) {
         const next = line ? `${line} ${word}` : word;
         if (line && ctx.measureText(next).width > width - inset) {
@@ -112,13 +130,20 @@ export function producerVideo() {
       outgoing.connect(meter);
     },
     update(change: JsonObject) {
-      if (typeof change.transcriptionAvailable === "boolean") available = change.transcriptionAvailable;
+      if (typeof change.transcriptionAvailable === "boolean")
+        available = change.transcriptionAvailable;
       if (typeof change.caption === "string" && change.caption.trim()) {
         caption = change.caption;
         speaker = typeof change.speaker === "string" ? change.speaker : "Guest";
         speakingUntil = performance.now() + Math.min(5500, Math.max(1600, caption.length * 65));
       }
     },
-    stop() { clearInterval(timer); outgoing?.disconnect(); meter?.disconnect(); track.stop(); canvas.remove(); },
+    stop() {
+      clearInterval(timer);
+      outgoing?.disconnect();
+      meter?.disconnect();
+      track.stop();
+      canvas.remove();
+    },
   };
 }

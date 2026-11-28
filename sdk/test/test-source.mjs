@@ -28,7 +28,10 @@ async function createTestSource() {
   const stream = new MediaStream([destination.stream.getAudioTracks()[0], videoTrack]);
   return {
     stream,
-    update(change) { state = { ...state, ...change }; draw(); },
+    update(change) {
+      state = { ...state, ...change };
+      draw();
+    },
     async stop() {
       clearInterval(timer);
       silence.stop();

@@ -9,22 +9,22 @@ and not published to npm.
 
 ## Run the example
 
-Requires Node.js 22+, npm 10+ and a Shutter Studio guest invitation URL.
+Requires Node.js 22.12+, pnpm 10.17.1 and a Shutter Studio guest invitation URL.
 Allow about 661 MB for the speech model.
 
 ```sh
 git clone https://github.com/shutterapp/live-session-sdk.git
 cd live-session-sdk
-npm ci
-npm run install:chromium
-npm start -- '<guest URL>'
+pnpm install --frozen-lockfile
+pnpm install:chromium
+pnpm start '<guest URL>'
 ```
 
 On Linux, if Chromium reports missing system libraries, run
-`npx playwright install --with-deps chromium`.
+`pnpm --filter @shutter-studio/live-session-sdk exec playwright install --with-deps chromium`.
 
-`npm start` builds the project and downloads missing model files before joining.
-Later runs reuse the downloaded files. Keep optional npm dependencies enabled
+`pnpm start` builds the project and downloads missing model files before joining.
+Later runs reuse the downloaded files. Keep optional dependencies enabled
 for the example.
 
 The assistant agent joins Setup, requests admission to Live, and transcribes the host's
@@ -67,10 +67,10 @@ Build and install the SDK into another local project:
 
 ```sh
 # In this checkout:
-npm run build -w sdk
+pnpm --filter @shutter-studio/live-session-sdk build
 
 # In your project:
-npm install /absolute/path/to/live-session-sdk/sdk
+pnpm add /absolute/path/to/live-session-sdk/sdk
 ```
 
 ### Define an agent
@@ -219,7 +219,7 @@ The server controls authorization.
 
 ### Send and receive media
 
-Install Chromium with `npm run install:chromium`. Supply a trusted browser script
+Install Chromium with `pnpm install:chromium`. Supply a trusted browser script
 that defines `window.studioMediaSource`, either directly or as a promise:
 
 ```ts
@@ -270,15 +270,18 @@ remain incomplete.
 Run from the repository root:
 
 ```sh
-npm run build
-npm test
+pnpm format:check
+pnpm build
+pnpm test
 ```
+
+Run `pnpm format` to format SDK source, tests and example code with oxfmt.
 
 To enable local secret scanning:
 
 ```sh
 mise trust
 mise install
-mise exec -- npm run secrets:scan
-npm run hooks:install
+mise exec -- pnpm secrets:scan
+pnpm hooks:install
 ```

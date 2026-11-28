@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@shutter-studio/live-session-sdk": "0.1.0",
+    "@shutter-studio/live-session-sdk": "workspace:*",
     "ws": "^8.23.0"
   },
   "optionalDependencies": {

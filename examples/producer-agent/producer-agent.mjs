@@ -11,7 +11,8 @@ class ProducerAgent {
   async hostSession(title) {
     const { shootId, roomId } = await this.client.createSession(title);
     const guestUrl = await this.client.getGuestInviteUrl(shootId);
-    if (!guestUrl) throw new Error(`Shoot ${shootId} was created, but no guest invite is available.`);
+    if (!guestUrl)
+      throw new Error(`Shoot ${shootId} was created, but no guest invite is available.`);
     console.log(guestUrl);
 
     const room = await this.client.joinAsHost(roomId);
@@ -29,7 +30,12 @@ class ProducerAgent {
   handleTranscript(text) {
     if (this.shutdown.signal.aborted) return;
     const recording = this.client.snapshot?.recording;
-    switch (text.trimStart().replace(/[\s\p{P}]+$/u, "").toLowerCase()) {
+    switch (
+      text
+        .trimStart()
+        .replace(/[\s\p{P}]+$/u, "")
+        .toLowerCase()
+    ) {
       case "start recording":
         if (!recording && !this.startRequested) {
           this.client.startRecording();
@@ -45,14 +51,17 @@ class ProducerAgent {
   }
 
   async run() {
-    const disconnected = new Promise(resolve => this.client.on("disconnected", () => {
-      this.shutdown.abort();
-      resolve();
-    }));
+    const disconnected = new Promise((resolve) =>
+      this.client.on("disconnected", () => {
+        this.shutdown.abort();
+        resolve();
+      }),
+    );
     const resetStartRequest = this.client.onEvent(({ type }) => {
-      if (["recording.started", "recording.stopped", "joined"].includes(type)) this.startRequested = false;
+      if (["recording.started", "recording.stopped", "joined"].includes(type))
+        this.startRequested = false;
     });
-    const media = new ProducerMedia(this.client, text => this.handleTranscript(text));
+    const media = new ProducerMedia(this.client, (text) => this.handleTranscript(text));
     try {
       await media.start(this.shutdown.signal);
       await disconnected;
@@ -84,7 +93,7 @@ async function main() {
   }
 }
 
-main().catch(error => {
+main().catch((error) => {
   console.error(error.message);
   process.exitCode = 1;
 });

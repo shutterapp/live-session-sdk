@@ -15,7 +15,10 @@ export interface HostAudioFrame {
   samples: Float32Array;
 }
 
-export interface Transcript { participantId: string; text: string }
+export interface Transcript {
+  participantId: string;
+  text: string;
+}
 
 /** CPU inference is isolated from signaling and rendering. Audio is never written to disk. */
 export class ParakeetTranscriber {
@@ -34,14 +37,18 @@ export class ParakeetTranscriber {
   #log: (operation: string, error?: boolean) => void;
   #shutdown?: Promise<void>;
 
-  constructor(options: ParakeetOptions, onTranscript: (result: Transcript) => void,
-      log: (operation: string, error?: boolean) => void = () => {}) {
+  constructor(
+    options: ParakeetOptions,
+    onTranscript: (result: Transcript) => void,
+    log: (operation: string, error?: boolean) => void = () => {},
+  ) {
     this.#options = options;
     this.#onTranscript = onTranscript;
     this.#log = log;
-    this.#segmenter = new SpeechSegmenter(samples => this.#submit(samples));
+    this.#segmenter = new SpeechSegmenter((samples) => this.#submit(samples));
     const threads = options.numThreads ?? 2;
-    if (!Number.isInteger(threads) || threads < 1 || threads > 16) throw new Error("STT threads must be between 1 and 16");
+    if (!Number.isInteger(threads) || threads < 1 || threads > 16)
+      throw new Error("STT threads must be between 1 and 16");
   }
 
   async start(): Promise<void> {
@@ -50,14 +57,20 @@ export class ParakeetTranscriber {
     this.#log("stt.model.loading");
     try {
       const modelDirectory = resolve(this.#options.modelDirectory);
-      for (const name of ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]) {
+      for (const name of [
+        "encoder.int8.onnx",
+        "decoder.int8.onnx",
+        "joiner.int8.onnx",
+        "tokens.txt",
+      ]) {
         const file = await stat(join(modelDirectory, name));
         if (!file.isFile() || !file.size) throw new Error("Invalid model file");
       }
       if (this.#stopped) throw new Error("Transcriber stopped");
       const worker = new Worker(new URL("./parakeet-worker.js", import.meta.url), {
         workerData: { modelDirectory, numThreads: this.#options.numThreads ?? 2 },
-        stdout: true, stderr: true,
+        stdout: true,
+        stderr: true,
       });
       this.#worker = worker;
       worker.stdout.resume();
@@ -79,8 +92,11 @@ export class ParakeetTranscriber {
           reject(new Error("Local Parakeet worker exited"));
           if (!this.#stopped) fail();
         });
-        worker.on("message", message => {
-          if (message.type === "error") { fail(); return; }
+        worker.on("message", (message) => {
+          if (message.type === "error") {
+            fail();
+            return;
+          }
           if (message.type === "ready") {
             clearTimeout(timer);
             this.#ready = true;
@@ -102,7 +118,9 @@ export class ParakeetTranscriber {
       this.#log("stt.model.ready");
     } catch {
       await this.stop();
-      throw new Error("Unable to load local Parakeet; check model files and optional sherpa-onnx-node installation");
+      throw new Error(
+        "Unable to load local Parakeet; check model files and optional sherpa-onnx-node installation",
+      );
     }
   }
 
@@ -151,7 +169,11 @@ export class ParakeetTranscriber {
       this.#pending = samples;
       return;
     }
-    this.#active = { id: ++this.#id, generation: this.#generation, participantId: this.#participantId };
+    this.#active = {
+      id: ++this.#id,
+      generation: this.#generation,
+      participantId: this.#participantId,
+    };
     this.#log("stt.utterance.started");
     this.#worker!.postMessage({ id: this.#id, samples }, [samples.buffer as ArrayBuffer]);
   }

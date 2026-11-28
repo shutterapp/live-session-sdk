@@ -3,7 +3,10 @@ import { once } from "node:events";
 import { WebSocket, WebSocketServer } from "ws";
 import type { JsonObject } from "@shutter-studio/live-session-sdk";
 
-export interface CaptionChannelConfig { url: string; token: string }
+export interface CaptionChannelConfig {
+  url: string;
+  token: string;
+}
 
 /** Example-local transport: JSON control messages and 100 ms Float32 PCM frames. */
 export class CaptionChannel {
@@ -16,23 +19,29 @@ export class CaptionChannel {
   #onEvent: (event: JsonObject) => void;
   #log: (operation: string, error?: boolean) => void;
 
-  constructor(onAudio: (generation: number, samples: Float32Array) => void,
-      onEvent: (event: JsonObject) => void,
-      log: (operation: string, error?: boolean) => void) {
+  constructor(
+    onAudio: (generation: number, samples: Float32Array) => void,
+    onEvent: (event: JsonObject) => void,
+    log: (operation: string, error?: boolean) => void,
+  ) {
     this.#onAudio = onAudio;
     this.#onEvent = onEvent;
     this.#log = log;
   }
 
   async start(): Promise<CaptionChannelConfig> {
-    if (this.#server || this.#stopped) throw new Error("Caption channel already started or stopped");
+    if (this.#server || this.#stopped)
+      throw new Error("Caption channel already started or stopped");
     const token = randomBytes(32).toString("hex");
     const server = new WebSocketServer({
-      host: "127.0.0.1", port: 0, maxPayload: 8_192, perMessageDeflate: false,
+      host: "127.0.0.1",
+      port: 0,
+      maxPayload: 8_192,
+      perMessageDeflate: false,
       verifyClient: ({ origin }: { origin: string }) => origin === "https://studio-media.invalid",
     });
     this.#server = server;
-    server.on("connection", socket => {
+    server.on("connection", (socket) => {
       const authTimeout = setTimeout(() => socket.terminate(), 5_000);
       let authenticated = false;
       socket.on("error", () => this.#log("caption.channel.failed", true));
@@ -44,11 +53,21 @@ export class CaptionChannel {
       });
       socket.on("message", (raw, binary) => {
         try {
-          const bytes = Buffer.isBuffer(raw) ? raw : Array.isArray(raw) ? Buffer.concat(raw) : Buffer.from(raw);
+          const bytes = Buffer.isBuffer(raw)
+            ? raw
+            : Array.isArray(raw)
+              ? Buffer.concat(raw)
+              : Buffer.from(raw);
           if (!authenticated) {
-            if (binary || this.#socket) { socket.close(1008); return; }
+            if (binary || this.#socket) {
+              socket.close(1008);
+              return;
+            }
             const auth = JSON.parse(bytes.toString());
-            if (auth.type !== "auth" || auth.token !== token) { socket.close(1008); return; }
+            if (auth.type !== "auth" || auth.token !== token) {
+              socket.close(1008);
+              return;
+            }
             authenticated = true;
             clearTimeout(authTimeout);
             this.#socket = socket;
@@ -66,7 +85,8 @@ export class CaptionChannel {
             socket.send(JSON.stringify({ type: "ack", generation }));
           } else {
             const event: unknown = JSON.parse(bytes.toString());
-            if (!event || typeof event !== "object" || Array.isArray(event)) throw new Error("Invalid channel event");
+            if (!event || typeof event !== "object" || Array.isArray(event))
+              throw new Error("Invalid channel event");
             this.#onEvent(event as JsonObject);
           }
         } catch {
@@ -95,8 +115,11 @@ export class CaptionChannel {
   stop(): Promise<void> {
     if (this.#shutdown) return this.#shutdown;
     this.#stopped = true;
-    this.#shutdown = new Promise<void>(resolve => {
-      if (!this.#server) { resolve(); return; }
+    this.#shutdown = new Promise<void>((resolve) => {
+      if (!this.#server) {
+        resolve();
+        return;
+      }
       for (const socket of this.#server.clients) socket.terminate();
       this.#server.close(() => {
         this.#log("caption.channel.stopped");

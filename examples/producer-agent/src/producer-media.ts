@@ -5,7 +5,9 @@ import { CaptionChannel } from "@shutter-studio/caption-media/caption-channel";
 import { ensureParakeetModel } from "@shutter-studio/caption-media/parakeet-model";
 import { ParakeetTranscriber } from "@shutter-studio/caption-media/parakeet";
 
-const modelDirectory = fileURLToPath(new URL("../../../models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", import.meta.url));
+const modelDirectory = fileURLToPath(
+  new URL("../../../models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", import.meta.url),
+);
 
 export class ProducerMedia {
   guest?: Participant;
@@ -14,22 +16,33 @@ export class ProducerMedia {
   channel: CaptionChannel;
   generation = 0;
 
-  constructor(private readonly client: LiveSessionClient, onTranscript: (text: string) => void) {
-    this.transcriber = new ParakeetTranscriber({ modelDirectory }, ({ participantId, text }) => {
-      if (participantId !== this.guest?.cid) return;
-      onTranscript(text);
-      this.channel.update({ speaker: this.guest.p.name ?? "Guest", caption: text });
-    }, (operation, error) => {
-      console.error(operation);
-      if (error) this.channel.update({ transcriptionAvailable: false });
-    });
-    this.channel = new CaptionChannel((generation, samples) => {
-      if (this.guest && generation === this.generation) {
-        this.transcriber.accept({ participantId: this.guest.cid, sampleRate: 16_000, samples });
-      }
-    }, event => {
-      if (this.guest && event.participantId === this.guest.cid) this.transcriber.reset();
-    }, operation => console.error(operation));
+  constructor(
+    private readonly client: LiveSessionClient,
+    onTranscript: (text: string) => void,
+  ) {
+    this.transcriber = new ParakeetTranscriber(
+      { modelDirectory },
+      ({ participantId, text }) => {
+        if (participantId !== this.guest?.cid) return;
+        onTranscript(text);
+        this.channel.update({ speaker: this.guest.p.name ?? "Guest", caption: text });
+      },
+      (operation, error) => {
+        console.error(operation);
+        if (error) this.channel.update({ transcriptionAvailable: false });
+      },
+    );
+    this.channel = new CaptionChannel(
+      (generation, samples) => {
+        if (this.guest && generation === this.generation) {
+          this.transcriber.accept({ participantId: this.guest.cid, sampleRate: 16_000, samples });
+        }
+      },
+      (event) => {
+        if (this.guest && event.participantId === this.guest.cid) this.transcriber.reset();
+      },
+      (operation) => console.error(operation),
+    );
   }
 
   async start(signal: AbortSignal) {
@@ -47,13 +60,17 @@ export class ProducerMedia {
       sourceScript: `window.studioCaptionChannel = ${JSON.stringify(config)};\n${script}`,
       recordingDirectory: fileURLToPath(new URL("../recordings/", import.meta.url)),
       browserPermissions: ["local-network-access"],
-      videoEncoding: { maxFramerate: 15, maxBitrate: 3_000_000, degradationPreference: "maintain-resolution" },
+      videoEncoding: {
+        maxFramerate: 15,
+        maxBitrate: 3_000_000,
+        degradationPreference: "maintain-resolution",
+      },
     });
     this.announceDevices();
   }
 
   selectGuest() {
-    const guest = this.client.snapshot?.pts?.find(p => p.r === "Guest" && !p.l);
+    const guest = this.client.snapshot?.pts?.find((p) => p.r === "Guest" && !p.l);
     if (guest?.cid === this.guest?.cid) return;
     this.guest = guest;
     this.transcriber.reset();
@@ -68,7 +85,13 @@ export class ProducerMedia {
     });
     this.client.publishDeviceState({
       videoinput: { current: "producer-camera", pending: null, paused: false },
-      audioinput: { current: "silent-mic", pending: null, paused: false, echoCancellation: false, noiseSuppression: false },
+      audioinput: {
+        current: "silent-mic",
+        pending: null,
+        paused: false,
+        echoCancellation: false,
+        noiseSuppression: false,
+      },
       audiooutput: { current: null, pending: null, paused: true },
     });
   }

@@ -9,31 +9,29 @@
     "type": "git",
     "url": "https://github.com/shutterapp/live-session-sdk.git"
   },
-  "workspaces": [
-    "sdk",
-    "examples/assistant-agent",
-    "examples/caption-media",
-    "examples/producer-agent"
-  ],
+  "packageManager": "pnpm@10.17.1",
   "engines": {
-    "node": ">=22",
-    "npm": ">=10"
+    "node": ">=22.12"
   },
   "scripts": {
-    "build": "npm run build -w sdk -w examples/caption-media -w examples/assistant-agent -w examples/producer-agent",
-    "test": "npm run test -w sdk",
-    "start": "npm run start -w examples/assistant-agent --",
-    "install:chromium": "playwright install chromium",
+    "build": "pnpm -r run build",
+    "test": "pnpm --filter @shutter-studio/live-session-sdk test",
+    "start": "pnpm --filter @shutter-studio/assistant-agent start",
+    "format": "oxfmt --write sdk/src sdk/test examples/*/src examples/*.mjs examples/*/*.mjs",
+    "format:check": "oxfmt --check sdk/src sdk/test examples/*/src examples/*.mjs examples/*/*.mjs",
+    "install:chromium": "pnpm --filter @shutter-studio/live-session-sdk exec playwright install chromium",
     "secrets:scan": "betterleaks dir . --config .betterleaks.toml --redact --validation=false",
     "secrets:history": "betterleaks git . --config .betterleaks.toml --redact --validation=false",
     "secrets:staged": "betterleaks git . --pre-commit --staged --config .betterleaks.toml --redact --validation=false",
     "hooks:install": "git config --local core.hooksPath .githooks",
-    "producer": "npm start -w examples/producer-agent --"
+    "producer": "pnpm --filter @shutter-studio/producer-agent start"
   },
   "devDependencies": {
+    "@shutter-studio/live-session-sdk": "workspace:*",
     "@types/node": "^22.0.0",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
+    "oxfmt": "0.80.0",
     "typescript": "~5.8.3",
     "ws": "^8.18.0"
   }

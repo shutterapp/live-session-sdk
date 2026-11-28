@@ -17,11 +17,16 @@ class TrackFile {
     return new TrackFile(file, `${baseUrl}/api/media/v2/uploads/${uploadUid}`);
   }
 
-  private constructor(private file: Awaited<ReturnType<typeof open>>, private url: string) {}
+  private constructor(
+    private file: Awaited<ReturnType<typeof open>>,
+    private url: string,
+  ) {}
 
   async append(bytes: Buffer) {
     await this.file.writeFile(bytes);
-    const offset = this.offset, size = bytes.length, part = ++this.parts;
+    const offset = this.offset,
+      size = bytes.length,
+      part = ++this.parts;
     this.offset += size;
     this.uploaded = this.uploaded.then(async () => {
       const data = Buffer.alloc(size);
@@ -42,20 +47,30 @@ class TrackFile {
       await this.uploaded;
       if (!complete || !this.parts) throw new Error("Incomplete recording; local file retained");
       await upload(`${this.url}/finalize`, "PATCH");
-    } finally { await this.file.close(); }
+    } finally {
+      await this.file.close();
+    }
   }
 }
 
 async function upload(url: string, method: string, bytes?: Uint8Array<ArrayBuffer>) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(url, {
-      method, body: bytes, redirect: "error", signal: AbortSignal.timeout(30_000),
+      method,
+      body: bytes,
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
       headers: bytes ? { "Content-Type": "application/octet-stream" } : undefined,
     }).catch(() => undefined);
     await response?.body?.cancel();
     if (response?.ok) return;
-    if (attempt === 3 || (response && response.status < 500 && ![408, 429].includes(response.status))) {
-      throw new Error(`Recording upload failed (${response?.status ?? "network"}); local WebM retained`);
+    if (
+      attempt === 3 ||
+      (response && response.status < 500 && ![408, 429].includes(response.status))
+    ) {
+      throw new Error(
+        `Recording upload failed (${response?.status ?? "network"}); local WebM retained`,
+      );
     }
     await delay(1000 * 2 ** attempt);
   }
@@ -71,30 +86,44 @@ declare global {
 /** Runs in Chromium against the exact stream used for outgoing WebRTC. */
 async function startCapture() {
   const { stream } = await window.studioMediaSource;
-  if (!stream.getAudioTracks().length || !stream.getVideoTracks().length) throw new Error("Recording needs audio and video");
-  const recorder = new MediaRecorder(stream, { mimeType: "video/webm", videoBitsPerSecond: 4_500_000 });
+  if (!stream.getAudioTracks().length || !stream.getVideoTracks().length)
+    throw new Error("Recording needs audio and video");
+  const recorder = new MediaRecorder(stream, {
+    mimeType: "video/webm",
+    videoBitsPerSecond: 4_500_000,
+  });
   let written = Promise.resolve();
   let failure: unknown;
   recorder.ondataavailable = ({ data }) => {
     if (!data.size) return;
-    written = written.then(async () => {
-      const reader = new FileReader();
-      const encoded = new Promise<string>((resolve, reject) => {
-        reader.onload = () => {
-          const url = String(reader.result);
-          resolve(url.slice(url.lastIndexOf(",") + 1));
-        };
-        reader.onerror = () => reject(reader.error);
+    written = written
+      .then(async () => {
+        const reader = new FileReader();
+        const encoded = new Promise<string>((resolve, reject) => {
+          reader.onload = () => {
+            const url = String(reader.result);
+            resolve(url.slice(url.lastIndexOf(",") + 1));
+          };
+          reader.onerror = () => reject(reader.error);
+        });
+        reader.readAsDataURL(data);
+        await window.studioRecordingChunk(await encoded);
+      })
+      .catch((error) => {
+        failure = error;
       });
-      reader.readAsDataURL(data);
-      await window.studioRecordingChunk(await encoded);
-    }).catch(error => { failure = error; });
   };
-  recorder.onerror = () => { failure = new Error("MediaRecorder failed"); };
-  const stopped = new Promise<void>(resolve => { recorder.onstop = () => resolve(); });
+  recorder.onerror = () => {
+    failure = new Error("MediaRecorder failed");
+  };
+  const stopped = new Promise<void>((resolve) => {
+    recorder.onstop = () => resolve();
+  });
   const started = new Promise<number>((resolve, reject) => {
     recorder.onstart = () => resolve(Date.now());
-    recorder.addEventListener("error", () => reject(new Error("Unable to record outgoing media")), { once: true });
+    recorder.addEventListener("error", () => reject(new Error("Unable to record outgoing media")), {
+      once: true,
+    });
   });
   recorder.start(1000);
   window.studioStopRecording = async () => {
@@ -111,7 +140,11 @@ export class TrackRecording {
   private uploads = new Set<Promise<void>>();
   private failure?: unknown;
 
-  constructor(private page: Page, private directory: string, private baseUrl: string) {}
+  constructor(
+    private page: Page,
+    private directory: string,
+    private baseUrl: string,
+  ) {}
 
   install() {
     return this.page.exposeFunction("studioRecordingChunk", async (encoded: string) => {
@@ -121,12 +154,17 @@ export class TrackRecording {
   }
 
   async start(data: unknown, self: string) {
-    if (!object(data) || typeof data.id !== "string" || !object(data.tracks)) throw new Error("Invalid recording assignment");
+    if (!object(data) || typeof data.id !== "string" || !object(data.tracks))
+      throw new Error("Invalid recording assignment");
     const track = data.tracks[self];
-    if (!object(track) || typeof track.uploadUid !== "string") throw new Error("Missing local recording track");
+    if (!object(track) || typeof track.uploadUid !== "string")
+      throw new Error("Missing local recording track");
     if (this.active?.id === data.id) return;
     await this.stop();
-    this.active = { id: data.id, file: await TrackFile.create(this.directory, this.baseUrl, track.uploadUid) };
+    this.active = {
+      id: data.id,
+      file: await TrackFile.create(this.directory, this.baseUrl, track.uploadUid),
+    };
     return this.page.evaluate(startCapture);
   }
 
@@ -143,15 +181,20 @@ export class TrackRecording {
       complete = true;
     } finally {
       this.active = undefined;
-      const job = file.finish(complete).catch(error => { this.failure ??= error; });
+      const job = file.finish(complete).catch((error) => {
+        this.failure ??= error;
+      });
       this.uploads.add(job);
       void job.then(() => this.uploads.delete(job));
     }
   }
 
   async close() {
-    try { await this.stop(); }
-    finally { await Promise.all(this.uploads); }
+    try {
+      await this.stop();
+    } finally {
+      await Promise.all(this.uploads);
+    }
     if (this.failure) throw this.failure;
   }
 }

@@ -2,10 +2,22 @@ import { LiveSessionClient, type ClientOptions } from "./client.js";
 import type { EventHandler, RoomSnapshot, SessionEvent } from "./protocol.js";
 
 /** Room capabilities shared with the low-level client, without connection ownership. */
-export interface Room extends Pick<LiveSessionClient,
-  "deviceId" | "onEvent" | "on" | "command" | "sendCommand" |
-  "startRecording" | "stopRecording" | "publish" | "publishDeviceList" | "publishDeviceState" |
-  "startMedia" | "updateMedia" | "stopMedia"> {
+export interface Room extends Pick<
+  LiveSessionClient,
+  | "deviceId"
+  | "onEvent"
+  | "on"
+  | "command"
+  | "sendCommand"
+  | "startRecording"
+  | "stopRecording"
+  | "publish"
+  | "publishDeviceList"
+  | "publishDeviceState"
+  | "startMedia"
+  | "updateMedia"
+  | "stopMedia"
+> {
   readonly snapshot: RoomSnapshot;
 }
 
@@ -39,8 +51,12 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
   const controller = new AbortController();
   let admit!: () => void;
   let finish!: () => void;
-  const admitted = new Promise<void>(resolve => { admit = resolve; });
-  const finished = new Promise<void>(resolve => { finish = resolve; });
+  const admitted = new Promise<void>((resolve) => {
+    admit = resolve;
+  });
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
   const cleanups: (() => void | Promise<void>)[] = [];
   const subscriptions = new Set<() => void>();
   const handlers = new Set<Promise<void>>();
@@ -54,29 +70,43 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
     if (stopping) return;
     stopping = true;
     controller.abort();
-    try { client.disconnect(); }
-    catch (error) { failure ??= error; }
+    try {
+      client.disconnect();
+    } catch (error) {
+      failure ??= error;
+    }
     finish();
   };
   const onAbort = () => stop();
   options.signal?.addEventListener("abort", onAbort, { once: true });
 
   const room: Room = {
-    get snapshot() { return client.snapshot!; },
-    get deviceId() { return client.deviceId; },
+    get snapshot() {
+      return client.snapshot!;
+    },
+    get deviceId() {
+      return client.deviceId;
+    },
     onEvent(listener) {
-      const unsubscribe = client.onEvent(event => {
+      const unsubscribe = client.onEvent((event) => {
         if (controller.signal.aborted) return;
         const task = Promise.resolve().then(() => listener(event));
         handlers.add(task);
-        void task.catch(error => { if (!stopping) stop(error); }).finally(() => handlers.delete(task));
+        void task
+          .catch((error) => {
+            if (!stopping) stop(error);
+          })
+          .finally(() => handlers.delete(task));
       });
-      const remove = () => { unsubscribe(); subscriptions.delete(remove); };
+      const remove = () => {
+        unsubscribe();
+        subscriptions.delete(remove);
+      };
       subscriptions.add(remove);
       return remove;
     },
     on<T extends string>(type: T, listener: EventHandler<T>) {
-      return room.onEvent(event => {
+      return room.onEvent((event) => {
         if (event.type === type) return listener(event as SessionEvent<T>);
       });
     },
@@ -92,23 +122,29 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
     stopMedia: client.stopMedia.bind(client),
   };
   const context: RunContext = {
-    room, signal: controller.signal,
+    room,
+    signal: controller.signal,
     onShutdown(cleanup) {
       if (cleaningUp) throw new Error("Cannot register cleanup during cleanup");
       cleanups.push(cleanup);
     },
     shutdown: () => stop(),
   };
-  const unsubscribe = client.onEvent(event => {
+  const unsubscribe = client.onEvent((event) => {
     if (event.type === "joined" && client.snapshot?.area === "Live") admit();
     // Deliver terminal events to application handlers before ending the run.
-    if (event.type === "room.closed") queueMicrotask(() => { if (!stopping) stop(); });
-    if (event.type === "duplicate-session") queueMicrotask(() => {
-      if (!stopping) stop(new Error("Live connection rejected: duplicate session"));
-    });
-    if (event.type === "disconnected") queueMicrotask(() => {
-      if (!stopping) stop(new Error("Live connection closed"));
-    });
+    if (event.type === "room.closed")
+      queueMicrotask(() => {
+        if (!stopping) stop();
+      });
+    if (event.type === "duplicate-session")
+      queueMicrotask(() => {
+        if (!stopping) stop(new Error("Live connection rejected: duplicate session"));
+      });
+    if (event.type === "disconnected")
+      queueMicrotask(() => {
+        if (!stopping) stop(new Error("Live connection closed"));
+      });
   });
 
   try {
@@ -119,7 +155,11 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
       await Promise.race([admitted, finished]);
       if (!stopping) {
         options.connection?.logger?.({ level: "info", operation: "agent.started" });
-        entry = Promise.resolve().then(() => definition.entry(context)).catch(error => { if (!stopping) stop(error); });
+        entry = Promise.resolve()
+          .then(() => definition.entry(context))
+          .catch((error) => {
+            if (!stopping) stop(error);
+          });
         await finished;
       }
     }
@@ -135,12 +175,21 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
     for (const remove of subscriptions) remove();
     cleaningUp = true;
     for (const cleanup of cleanups.reverse()) {
-      try { await cleanup(); }
-      catch (error) { failure ??= error; }
+      try {
+        await cleanup();
+      } catch (error) {
+        failure ??= error;
+      }
     }
-    try { await client.close(); }
-    catch (error) { failure ??= error; }
-    options.connection?.logger?.({ level: failure === undefined ? "info" : "error", operation: "agent.stopped" });
+    try {
+      await client.close();
+    } catch (error) {
+      failure ??= error;
+    }
+    options.connection?.logger?.({
+      level: failure === undefined ? "info" : "error",
+      operation: "agent.stopped",
+    });
   }
   if (failure !== undefined) throw failure;
 }

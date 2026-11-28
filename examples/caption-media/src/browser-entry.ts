@@ -3,7 +3,9 @@ import type { BrowserMediaSource, JsonObject } from "@shutter-studio/live-sessio
 import type { CaptionChannelConfig } from "./caption-channel.js";
 
 declare global {
-  interface Window { studioCaptionChannel: CaptionChannelConfig }
+  interface Window {
+    studioCaptionChannel: CaptionChannelConfig;
+  }
 }
 
 export async function createCaptionMedia(video: {
@@ -23,7 +25,10 @@ export async function createCaptionMedia(video: {
   const stream = new MediaStream([destination.stream.getAudioTracks()[0]!, video.track]);
 
   const captureAudio = new AudioContext({ sampleRate: 16_000 });
-  const moduleUrl = URL.createObjectURL(new Blob([`
+  const moduleUrl = URL.createObjectURL(
+    new Blob(
+      [
+        `
     class HostPcm extends AudioWorkletProcessor {
       constructor() { super(); this.frame = new Float32Array(1600); this.offset = 0; }
       process(inputs) {
@@ -41,9 +46,16 @@ export async function createCaptionMedia(video: {
       }
     }
     registerProcessor("host-pcm", HostPcm);
-  `], { type: "text/javascript" }));
-  try { await captureAudio.audioWorklet.addModule(moduleUrl); }
-  finally { URL.revokeObjectURL(moduleUrl); }
+  `,
+      ],
+      { type: "text/javascript" },
+    ),
+  );
+  try {
+    await captureAudio.audioWorklet.addModule(moduleUrl);
+  } finally {
+    URL.revokeObjectURL(moduleUrl);
+  }
   await captureAudio.resume();
 
   const remotes = new Map<string, { track?: MediaStreamTrack; state?: RTCPeerConnectionState }>();
@@ -54,7 +66,14 @@ export async function createCaptionMedia(video: {
   let waitingForAck = false;
   let dropping = false;
   let socket: WebSocket;
-  let capture: { id: string; source: MediaStreamAudioSourceNode; worklet: AudioWorkletNode; player: HTMLAudioElement } | undefined;
+  let capture:
+    | {
+        id: string;
+        source: MediaStreamAudioSourceNode;
+        worklet: AudioWorkletNode;
+        player: HTMLAudioElement;
+      }
+    | undefined;
   const emit = (event: JsonObject) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
   };
@@ -85,12 +104,15 @@ export async function createCaptionMedia(video: {
     if (!remote?.track || remote.state !== "connected") return;
     const id = hostId;
     const source = captureAudio.createMediaStreamSource(new MediaStream([remote.track]));
-    const worklet = new AudioWorkletNode(captureAudio, "host-pcm", { channelCount: 1, channelCountMode: "explicit" });
+    const worklet = new AudioWorkletNode(captureAudio, "host-pcm", {
+      channelCount: 1,
+      channelCountMode: "explicit",
+    });
     const player = document.createElement("audio");
     player.srcObject = new MediaStream([remote.track]);
     document.body.append(player);
     capture = { id, source, worklet, player };
-    worklet.port.onmessage = event => {
+    worklet.port.onmessage = (event) => {
       if (stopped || capture?.id !== id) return;
       const samples = event.data as Float32Array;
       video.update({
@@ -110,12 +132,16 @@ export async function createCaptionMedia(video: {
         socket.send(packet);
         waitingForAck = true;
         dropping = false;
-      } catch { failCapture(id); }
+      } catch {
+        failCapture(id);
+      }
     };
     worklet.onprocessorerror = () => failCapture(id);
     source.connect(worklet).connect(captureAudio.destination);
     // WebRTC playout drives extraction; Chromium uses fake output streams, not hardware.
-    void player.play().catch(() => { if (!stopped && capture?.id === id) failCapture(id); });
+    void player.play().catch(() => {
+      if (!stopped && capture?.id === id) failCapture(id);
+    });
   };
 
   const source: BrowserMediaSource = {
@@ -132,7 +158,10 @@ export async function createCaptionMedia(video: {
           video.update({ hostPresent: Boolean(hostId), caption: "", listening: false, level: 0 });
         }
       }
-      if (change.transcriptionAvailable === false) { available = false; stopCapture(); }
+      if (change.transcriptionAvailable === false) {
+        available = false;
+        stopCapture();
+      }
       video.update(change);
       startCapture();
     },
@@ -142,9 +171,13 @@ export async function createCaptionMedia(video: {
       if (remote.track !== track && capture?.id === id) stopCapture();
       remote.track = track;
       remotes.set(id, remote);
-      track.addEventListener("ended", () => {
-        if (remotes.get(id)?.track === track && capture?.id === id) stopCapture();
-      }, { once: true });
+      track.addEventListener(
+        "ended",
+        () => {
+          if (remotes.get(id)?.track === track && capture?.id === id) stopCapture();
+        },
+        { once: true },
+      );
       startCapture();
     },
     onPeerState(id, state) {
@@ -174,10 +207,14 @@ export async function createCaptionMedia(video: {
       socket.close();
       reject(new Error("Caption channel connection timed out"));
     }, 10_000);
-    socket.onopen = () => socket.send(JSON.stringify({
-      type: "auth", token: window.studioCaptionChannel.token,
-    }));
-    socket.onmessage = event => {
+    socket.onopen = () =>
+      socket.send(
+        JSON.stringify({
+          type: "auth",
+          token: window.studioCaptionChannel.token,
+        }),
+      );
+    socket.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
         if (message.type === "ack" && message.generation === generation) waitingForAck = false;

@@ -19,24 +19,36 @@ export async function sessionServer(t, options = {}) {
     }
     let body = "";
     for await (const chunk of req) body += chunk;
-    requests.push({ method: req.method, path: req.url, body: body ? JSON.parse(body) : undefined, headers: req.headers });
+    requests.push({
+      method: req.method,
+      path: req.url,
+      body: body ? JSON.parse(body) : undefined,
+      headers: req.headers,
+    });
     if (options.redirect) {
       res.writeHead(307, { Location: "/must-not-follow" }).end();
       return;
     }
     res.writeHead(options.httpStatus ?? 200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(options.responses?.[req.url] ?? (options.invalidCredentials ? { ws: {} } : {
-      deviceId: "device-agent",
-      session: { role: "subject", token: "private-access-token" },
-      ws: { url: "wss://legacy.example/ws", token: "201|9" },
-      lk: { url: "wss://media.example", token: "private-media-token" },
-    })));
+    res.end(
+      JSON.stringify(
+        options.responses?.[req.url] ??
+          (options.invalidCredentials
+            ? { ws: {} }
+            : {
+                deviceId: "device-agent",
+                session: { role: "subject", token: "private-access-token" },
+                ws: { url: "wss://legacy.example/ws", token: "201|9" },
+                lk: { url: "wss://media.example", token: "private-media-token" },
+              }),
+      ),
+    );
   });
   const ws = new WebSocketServer({ server, path: "/api/live/ws" });
-  ws.on("connection", socket => {
+  ws.on("connection", (socket) => {
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
-    socket.on("message", raw => {
+    socket.on("message", (raw) => {
       const message = JSON.parse(String(raw));
       messages.push(message);
       for (const waiter of [...waiters]) {
@@ -45,23 +57,35 @@ export async function sessionServer(t, options = {}) {
           waiter.resolve(message);
         }
       }
-      const reply = data => socket.send(JSON.stringify({
-        type: "resp", cmd: message.cmd === "knock" ? "join" : message.cmd,
-        rid: options.numericRid ? Number(message.mid) : message.mid, data,
-      }));
+      const reply = (data) =>
+        socket.send(
+          JSON.stringify({
+            type: "resp",
+            cmd: message.cmd === "knock" ? "join" : message.cmd,
+            rid: options.numericRid ? Number(message.mid) : message.mid,
+            data,
+          }),
+        );
       if (message.cmd === "join" && !options.silentJoin) {
-        if (options.joinError) socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "forbidden" }));
-        else reply(options.malformedSnapshot ? { area: "Live" } : options.joinSnapshot ?? snapshot);
+        if (options.joinError)
+          socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "forbidden" }));
+        else
+          reply(options.malformedSnapshot ? { area: "Live" } : (options.joinSnapshot ?? snapshot));
       }
       if (message.cmd === "resume") reply(room);
       if (message.cmd === "knock") {
         const joined = options.joinSnapshot ?? snapshot;
-        room = { ...joined, area: options.waiting ? "WaitingRoom" : "Live", pts: options.participants ?? [joined.self] };
+        room = {
+          ...joined,
+          area: options.waiting ? "WaitingRoom" : "Live",
+          pts: options.participants ?? [joined.self],
+        };
         reply(room);
       }
       if (message.cmd === "ping" && !options.silentPing) reply({ ts: Date.now(), offset: 0 });
       if (message.cmd === options.command) {
-        if (options.commandError) socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "forbidden" }));
+        if (options.commandError)
+          socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "forbidden" }));
         else reply(options.commandResult);
       }
     });
@@ -73,18 +97,27 @@ export async function sessionServer(t, options = {}) {
     for (const socket of sockets) socket.terminate();
     ws.close();
     server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
+    await new Promise((resolve) => server.close(resolve));
   });
   return {
-    baseUrl, requests, messages,
+    baseUrl,
+    requests,
+    messages,
     guestUrl: `${baseUrl}/sessions/248208?roomId=room-a&g=private-guest-token`,
-    send: data => { for (const socket of sockets) socket.send(JSON.stringify(data)); },
-    raw: text => { for (const socket of sockets) socket.send(text); },
-    close: () => { for (const socket of sockets) socket.close(1001); },
+    send: (data) => {
+      for (const socket of sockets) socket.send(JSON.stringify(data));
+    },
+    raw: (text) => {
+      for (const socket of sockets) socket.send(text);
+    },
+    close: () => {
+      for (const socket of sockets) socket.close(1001);
+    },
     admit: () => {
       room = { ...room, area: "Live", pts: options.participants ?? [self] };
-      for (const socket of sockets) socket.send(JSON.stringify({ type: "resp", cmd: "join", data: room }));
+      for (const socket of sockets)
+        socket.send(JSON.stringify({ type: "resp", cmd: "join", data: room }));
     },
-    waitFor: cmd => new Promise(resolve => waiters.push({ cmd, resolve })),
+    waitFor: (cmd) => new Promise((resolve) => waiters.push({ cmd, resolve })),
   };
 }

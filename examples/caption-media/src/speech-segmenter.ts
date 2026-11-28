@@ -7,7 +7,9 @@ export class SpeechSegmenter {
   #silence = 0;
   #emit: (samples: Float32Array) => void;
 
-  constructor(emit: (samples: Float32Array) => void) { this.#emit = emit; }
+  constructor(emit: (samples: Float32Array) => void) {
+    this.#emit = emit;
+  }
 
   accept(samples: Float32Array): void {
     const energy = samples.reduce((sum, value) => sum + value * value, 0) / samples.length;
@@ -31,7 +33,10 @@ export class SpeechSegmenter {
     if (this.#voiced >= 3_200) {
       const utterance = new Float32Array(this.#samples);
       let offset = 0;
-      for (const frame of this.#frames) { utterance.set(frame, offset); offset += frame.length; }
+      for (const frame of this.#frames) {
+        utterance.set(frame, offset);
+        offset += frame.length;
+      }
       this.#emit(utterance);
     }
     this.reset();

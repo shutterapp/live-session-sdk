@@ -6,9 +6,9 @@ import { runAgent } from "@shutter-studio/live-session-sdk";
 import { ensureParakeetModel } from "@shutter-studio/caption-media/parakeet-model";
 import { createAssistantAgent } from "./assistant-agent.js";
 
-const defaultModelDirectory = fileURLToPath(new URL(
-  "../../../models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", import.meta.url,
-));
+const defaultModelDirectory = fileURLToPath(
+  new URL("../../../models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", import.meta.url),
+);
 
 const usage = `Usage: live-session '<guest URL>' [--name 'Assistant agent']
 
@@ -25,11 +25,16 @@ async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      help: { type: "boolean", short: "h" }, name: { type: "string" },
-      "parakeet-model": { type: "string" }, "stt-threads": { type: "string" },
+      help: { type: "boolean", short: "h" },
+      name: { type: "string" },
+      "parakeet-model": { type: "string" },
+      "stt-threads": { type: "string" },
     },
   });
-  if (values.help) { console.log(usage); return; }
+  if (values.help) {
+    console.log(usage);
+    return;
+  }
   if (positionals.length !== 1) throw new Error(usage);
   const modelDirectory = values["parakeet-model"]
     ? resolve(process.env.INIT_CWD ?? process.cwd(), values["parakeet-model"])
@@ -47,22 +52,26 @@ async function main(): Promise<void> {
       await ensureParakeetModel(modelDirectory, {
         signal: shutdown.signal,
         onProgress: ({ file, received, total }) => {
-          console.error(`INFO stt.model.download ${file} ${Math.floor(received / total * 100)}%`);
+          console.error(`INFO stt.model.download ${file} ${Math.floor((received / total) * 100)}%`);
         },
       });
     } catch (error) {
       if (shutdown.signal.aborted) return;
       throw error;
     }
-    const agent = createAssistantAgent({
-      modelDirectory, numThreads: values["stt-threads"] ? Number(values["stt-threads"]) : undefined,
-    }, log);
+    const agent = createAssistantAgent(
+      {
+        modelDirectory,
+        numThreads: values["stt-threads"] ? Number(values["stt-threads"]) : undefined,
+      },
+      log,
+    );
     await runAgent(agent, {
       guestUrl: positionals[0]!,
       signal: shutdown.signal,
       connection: {
         name: values.name ?? "Assistant agent",
-        logger: entry => log(entry.operation, entry.level === "error"),
+        logger: (entry) => log(entry.operation, entry.level === "error"),
       },
     });
   } finally {
@@ -71,8 +80,12 @@ async function main(): Promise<void> {
   }
 }
 
-void main().catch(error => {
+void main().catch((error) => {
   // parseArgs errors may echo arguments; never print the raw exception.
-  console.error(error instanceof Error && !("code" in error) ? error.message : "Invalid CLI arguments; use --help");
+  console.error(
+    error instanceof Error && !("code" in error)
+      ? error.message
+      : "Invalid CLI arguments; use --help",
+  );
   process.exitCode = 1;
 });
