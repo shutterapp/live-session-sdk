@@ -1,34 +1,32 @@
 # Live Session SDK examples
 
 Run these commands from the repository root with Node.js 22.12+ and pnpm 10.17.1. Install dependencies once with `pnpm install --frozen-lockfile`.
+For the agent launch tasks, install mise and run `mise trust` once from the repository root.
 
 ## Create a session and print its links
 
-Set `STUDIO_BASE_URL` and `STUDIO_API_TOKEN` in `examples/.env` using the sample below, then run:
+Set `STUDIO_BASE_URL` to your deployment’s HTTPS URL and `STUDIO_API_TOKEN` to your Dashboard API key. The Producer and this example both read `examples/.env` if it exists. Use the [sample](.env.sample) to set it up. Exported values take precedence.
 
 ```sh
-pnpm --filter @shutter-studio/live-session-sdk build
-node --env-file=examples/.env examples/create-session.mjs "Portrait"
+pnpm --filter @shutter-studio/create-session start "Portrait"
 ```
 
-The script does not join the room. Keep the one-hour host link private.
+This command builds the SDK and example, creates the session, and prints the links without joining the Room. Omit the title to use `Portrait`. Keep the one-hour host link private.
 
 ## Run the producer agent
 
-Copy the [sample](.env.sample) to `examples/.env`:
-
-```sh
-cp examples/.env.sample examples/.env
-```
-
-In `examples/.env`, set `STUDIO_BASE_URL` to your deployment’s HTTPS URL and `STUDIO_API_TOKEN` to your Dashboard API key.
+Use the same `STUDIO_BASE_URL` and `STUDIO_API_TOKEN` settings as above.
 
 ```sh
 pnpm install:chromium
-pnpm producer "Portrait"
+mise run example:producer -- "Portrait"
 ```
 
 Each run creates a new session, prints its guest invitation URL to stdout, then joins as Host. Press Ctrl+C to leave.
+
+The Producer keeps its video at 1280×720 and fits its graphics and captions inside the shared area of the centered crops implied by viewers' visible Producer tiles. When no tile dimensions are available, it uses the full frame.
+
+On stderr, `producer.viewerViewport` logs the viewer’s ID, name, and tile aspect ratio when first observed or changed. Hidden, zero-sized, and repeated ratios are skipped.
 
 ## Run the assistant agent
 
@@ -38,7 +36,7 @@ When the host starts a recording, the assistant records its outgoing caption vid
 
 ```sh
 pnpm install:chromium
-pnpm start '<guest URL>'
+mise run example:assistant -- '<guest URL>'
 ```
 
 Press Ctrl+C to leave the room.

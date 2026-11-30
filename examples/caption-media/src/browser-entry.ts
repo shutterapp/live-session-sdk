@@ -8,6 +8,40 @@ declare global {
   }
 }
 
+declare abstract class AudioWorkletProcessor {
+  readonly port: MessagePort;
+  abstract process(inputs: Float32Array[][]): boolean;
+}
+
+declare function registerProcessor(name: string, processor: new () => AudioWorkletProcessor): void;
+
+const hostPcmProcessorName = "host-pcm";
+
+// The worklet runs in a separate global scope, so this function must not capture module bindings.
+function registerHostPcm(name: string): void {
+  class HostPcm extends AudioWorkletProcessor {
+    private frame = new Float32Array(1_600);
+    private offset = 0;
+
+    process(inputs: Float32Array[][]): boolean {
+      const samples = inputs[0]?.[0];
+      if (!samples) return true;
+
+      for (const value of samples) {
+        this.frame[this.offset++] = value;
+        if (this.offset === this.frame.length) {
+          this.port.postMessage(this.frame, [this.frame.buffer]);
+          this.frame = new Float32Array(1_600);
+          this.offset = 0;
+        }
+      }
+      return true;
+    }
+  }
+
+  registerProcessor(name, HostPcm);
+}
+
 export async function createCaptionMedia(video: {
   track: MediaStreamTrack;
   observeOutgoingAudio?(audio: AudioContext, stream: MediaStream): void;
@@ -26,30 +60,9 @@ export async function createCaptionMedia(video: {
 
   const captureAudio = new AudioContext({ sampleRate: 16_000 });
   const moduleUrl = URL.createObjectURL(
-    new Blob(
-      [
-        `
-    class HostPcm extends AudioWorkletProcessor {
-      constructor() { super(); this.frame = new Float32Array(1600); this.offset = 0; }
-      process(inputs) {
-        const samples = inputs[0]?.[0];
-        if (!samples) return true;
-        for (const value of samples) {
-          this.frame[this.offset++] = value;
-          if (this.offset === 1600) {
-            this.port.postMessage(this.frame, [this.frame.buffer]);
-            this.frame = new Float32Array(1600);
-            this.offset = 0;
-          }
-        }
-        return true;
-      }
-    }
-    registerProcessor("host-pcm", HostPcm);
-  `,
-      ],
-      { type: "text/javascript" },
-    ),
+    new Blob([`(${registerHostPcm.toString()})(${JSON.stringify(hostPcmProcessorName)});`], {
+      type: "text/javascript",
+    }),
   );
   try {
     await captureAudio.audioWorklet.addModule(moduleUrl);
@@ -107,7 +120,7 @@ export async function createCaptionMedia(video: {
     if (!remote?.track || remote.state !== "connected") return;
 
     const source = captureAudio.createMediaStreamSource(new MediaStream([remote.track]));
-    const worklet = new AudioWorkletNode(captureAudio, "host-pcm", {
+    const worklet = new AudioWorkletNode(captureAudio, hostPcmProcessorName, {
       channelCount: 1,
       channelCountMode: "explicit",
     });

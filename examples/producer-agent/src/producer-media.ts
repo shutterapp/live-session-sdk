@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { RemoteParticipant, Room } from "@shutter-studio/live-session-sdk";
+import type { RemoteParticipant, Room, RoomParticipant } from "@shutter-studio/live-session-sdk";
 import { fileURLToPath } from "node:url";
 import { CaptionChannel } from "@shutter-studio/caption-media/caption-channel";
 import {
@@ -11,10 +11,12 @@ import { ParakeetTranscriber } from "@shutter-studio/caption-media/parakeet";
 
 export class ProducerMedia {
   guest?: RemoteParticipant;
-  unsubscribe?: () => void;
+  private unsubscribe: Array<() => void> = [];
   transcriber: ParakeetTranscriber;
   channel: CaptionChannel;
   generation = 0;
+  private viewerAspectRange: [number, number] | null = null;
+  private viewerAspects = new Map<string, Set<number>>();
 
   constructor(
     private readonly room: Room,
@@ -47,8 +49,27 @@ export class ProducerMedia {
   }
 
   async start(signal: AbortSignal) {
-    this.unsubscribe = this.room.on("roomStateChanged", () => this.selectGuest());
+    const updateRoster = (participant: RoomParticipant) => {
+      if (participant.isLocal) return;
+
+      this.selectGuest();
+      this.updateViewerAspectRange();
+    };
+    this.unsubscribe = [
+      this.room.on("participantJoined", updateRoster),
+      this.room.on("participantLeft", updateRoster),
+      this.room.on("participantViewportChanged", (participant) => {
+        if (!participant.isLocal) this.updateViewerAspectRange();
+      }),
+      this.room.on("participantRoleChanged", (participant) => {
+        if (!participant.isLocal) this.selectGuest();
+      }),
+      this.room.on("connectionStateChanged", (state) => {
+        if (state === "connected") this.selectGuest();
+      }),
+    ];
     this.selectGuest();
+    this.updateViewerAspectRange();
 
     await ensureParakeetModel(defaultModelDirectory, { signal });
     signal.throwIfAborted();
@@ -83,8 +104,50 @@ export class ProducerMedia {
     this.channel.update({ participantId: guest?.id ?? null, generation: this.generation });
   }
 
+  private updateViewerAspectRange() {
+    // On resume, the roster already includes every change in the server snapshot.
+    const selfId = this.room.localParticipant.id;
+    let narrowest = Infinity;
+    let widest = 0;
+    const viewerAspects = new Map<string, Set<number>>();
+    for (const viewer of this.room.remoteParticipants.values()) {
+      if (!viewer.viewport) continue;
+
+      const previous = this.viewerAspects.get(viewer.id);
+      const aspects = new Set<number>();
+      for (const tile of viewer.viewport.tiles) {
+        if (tile.cid !== selfId || tile.visible === false) continue;
+
+        const aspect = tile.width / tile.height;
+        if (aspect <= 0 || !Number.isFinite(aspect) || aspects.has(aspect)) continue;
+
+        aspects.add(aspect);
+        narrowest = Math.min(narrowest, aspect);
+        widest = Math.max(widest, aspect);
+        if (!previous?.has(aspect)) {
+          console.error(
+            JSON.stringify({
+              event: "producer.viewerViewport",
+              viewerId: viewer.id,
+              viewerName: viewer.name,
+              aspectRatio: aspect,
+            }),
+          );
+        }
+      }
+      if (aspects.size) viewerAspects.set(viewer.id, aspects);
+    }
+    this.viewerAspects = viewerAspects;
+
+    const previous = this.viewerAspectRange;
+    if (narrowest === (previous?.[0] ?? Infinity) && widest === (previous?.[1] ?? 0)) return;
+
+    this.viewerAspectRange = widest ? [narrowest, widest] : null;
+    this.channel.update({ viewerAspectRange: this.viewerAspectRange });
+  }
+
   async stop() {
-    this.unsubscribe?.();
+    for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
     await Promise.all([
       this.room.localParticipant.stopMedia(),
       this.channel.stop(),

@@ -9,7 +9,7 @@ and not published to npm.
 
 ## Run the example
 
-Requires Node.js 22.12+, pnpm 10.17.1 and a Shutter Studio guest invitation URL.
+Requires mise, Node.js 22.12+, pnpm 10.17.1 and a Shutter Studio guest invitation URL.
 Allow about 661 MB for the speech model.
 
 ```sh
@@ -17,13 +17,14 @@ git clone https://github.com/shutterapp/live-session-sdk.git
 cd live-session-sdk
 pnpm install --frozen-lockfile
 pnpm install:chromium
-pnpm start '<guest URL>'
+mise trust
+mise run example:assistant -- '<guest URL>'
 ```
 
 On Linux, if Chromium reports missing system libraries, run
 `pnpm --filter @shutter-studio/live-session-sdk exec playwright install --with-deps chromium`.
 
-`pnpm start` builds the project and downloads missing model files before joining.
+`mise run example:assistant` builds the project and downloads missing model files before joining.
 Later runs reuse the downloaded files. Keep optional dependencies enabled
 for the example.
 

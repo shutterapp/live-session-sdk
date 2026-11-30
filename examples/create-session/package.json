@@ -1,0 +1,14 @@
+{
+  "name": "@shutter-studio/create-session",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prestart": "pnpm --filter @shutter-studio/create-session... run build",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@shutter-studio/live-session-sdk": "workspace:*"
+  }
+}

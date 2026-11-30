@@ -40,6 +40,7 @@ export class AssistantAgent {
   #room: Room;
   #unsubscribe?: () => void;
   #unsubscribeState?: () => void;
+  #unsubscribeRecording?: () => void;
   #mediaReady = false;
   #transcriber: ParakeetTranscriber;
   #channel: CaptionChannel;
@@ -85,6 +86,17 @@ export class AssistantAgent {
 
   async start(signal?: AbortSignal): Promise<void> {
     dumpRoomState(this.#room.snapshot);
+    let lastRecordingId: string | null | undefined;
+    const logRecording = (snapshot: RoomState) => {
+      const recordingId = snapshot.recording?.id ?? null;
+      if (recordingId === lastRecordingId) return;
+      lastRecordingId = recordingId;
+      this.#log(
+        recordingId === null ? "room.recording idle" : `room.recording active id=${recordingId}`,
+      );
+    };
+    this.#unsubscribeRecording = this.#room.on("roomRecordingChanged", logRecording);
+    logRecording(this.#room.snapshot);
     this.#unsubscribeState = this.#room.on("roomStateChanged", (state) => {
       dumpRoomState(state);
       this.syncParticipants();
@@ -165,6 +177,7 @@ export class AssistantAgent {
     this.#stopped = true;
     this.#unsubscribe?.();
     this.#unsubscribeState?.();
+    this.#unsubscribeRecording?.();
     await Promise.all([
       this.#room.localParticipant.stopMedia(),
       this.#transcriber.stop(),

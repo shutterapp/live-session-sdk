@@ -2,3 +2,11 @@
 node = "22.20.0"
 pnpm = "10.17.1"
 "github:betterleaks/betterleaks" = "1.10.1"
+
+[tasks."example:assistant"]
+description = "Join a Live Session as the assistant agent"
+run = "pnpm --filter @shutter-studio/assistant-agent start"
+
+[tasks."example:producer"]
+description = "Create and host a Live Session as the producer agent"
+run = "pnpm --filter @shutter-studio/producer-agent start"

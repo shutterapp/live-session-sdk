@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && esbuild src/browser-entry.ts --bundle --platform=browser --format=iife --target=chrome120 --outfile=dist/browser.js --log-level=warning",
     "prestart": "pnpm --filter @shutter-studio/producer-agent... run build",
-    "start": "node --env-file=../.env producer-agent.mjs"
+    "start": "node dist/cli.js"
   },
   "dependencies": {
     "@shutter-studio/live-session-sdk": "workspace:*",
