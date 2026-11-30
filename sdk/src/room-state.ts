@@ -17,6 +17,29 @@ export interface ParticipantRecording {
   readonly error?: string;
 }
 
+/** A tile in the reporting participant's video grid, in CSS pixels relative to the grid. */
+export interface ParticipantViewportTile {
+  /** Live ID of the participant shown in this tile. */
+  readonly cid: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** The web publisher omits this for visible tiles and sends false for hidden tiles. */
+  readonly visible?: boolean;
+}
+
+/** A reported video-grid layout. Dimensions are in CSS pixels. */
+export interface ParticipantViewport {
+  /** The selected layout, which can be `"auto"`. */
+  readonly layout: string;
+  /** The layout applied by the reporting client. */
+  readonly effectiveLayout: string;
+  readonly width: number;
+  readonly height: number;
+  readonly tiles: readonly ParticipantViewportTile[];
+}
+
 type DeviceKind = keyof DeviceState | "videooutput";
 export interface RoomParticipantState {
   readonly id: string;
@@ -32,6 +55,8 @@ export interface RoomParticipantState {
     readonly compressed?: number;
     readonly raw?: number;
   } | null;
+  /** Latest visible video-grid report, or null when unavailable. */
+  readonly viewport: ParticipantViewport | null;
 }
 
 export interface RoomState {
@@ -49,6 +74,7 @@ const fields = {
   selectedDevices: "participantSelectedDevicesChanged",
   battery: "participantBatteryChanged",
   storage: "participantStorageChanged",
+  viewport: "participantViewportChanged",
 } as const;
 export type ParticipantChange =
   | (typeof fields)[keyof typeof fields]
@@ -99,6 +125,51 @@ function deviceKind(value: unknown): value is DeviceKind {
 
 function pickSelection({ current, pending, paused }: DeviceSelection): DeviceSelection {
   return { current, pending, paused };
+}
+
+function finiteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function readViewport(data: JsonObject): ParticipantViewport | null {
+  const { layout, effectiveLayout, width, height, tiles } = data;
+  if (
+    typeof layout !== "string" ||
+    typeof effectiveLayout !== "string" ||
+    !finiteNumber(width) ||
+    width <= 0 ||
+    !finiteNumber(height) ||
+    height <= 0 ||
+    !Array.isArray(tiles)
+  )
+    return null;
+
+  const parsedTiles = [];
+  for (const tile of tiles) {
+    if (!object(tile)) return null;
+    const { cid, x, y, width, height, visible } = tile;
+    if (
+      typeof cid !== "string" ||
+      !finiteNumber(x) ||
+      !finiteNumber(y) ||
+      !finiteNumber(width) ||
+      width < 0 ||
+      !finiteNumber(height) ||
+      height < 0 ||
+      (visible !== undefined && typeof visible !== "boolean")
+    )
+      return null;
+    parsedTiles.push(
+      Object.freeze({ cid, x, y, width, height, ...(visible !== undefined && { visible }) }),
+    );
+  }
+  return Object.freeze({
+    layout,
+    effectiveLayout,
+    width,
+    height,
+    tiles: Object.freeze(parsedTiles),
+  });
 }
 
 /** Decode both join-state entries and live reports. An invalid report leaves the last valid value intact. */
@@ -164,6 +235,10 @@ function applyReport(
       });
       return { ...p, storage };
     }
+    case "device.viewport": {
+      const viewport = readViewport(data);
+      return viewport ? { ...p, viewport } : p;
+    }
     case "local-recording.state": {
       // Older stop reports omit the recording ID.
       const id =
@@ -196,6 +271,7 @@ function profile(info: Participant, previous?: RoomParticipantState): RoomPartic
     selectedDevices: null,
     battery: null,
     storage: null,
+    viewport: null,
     ...previous,
     id: info.cid,
     role: info.r,

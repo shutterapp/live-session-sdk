@@ -56,6 +56,10 @@ export abstract class RoomParticipant implements RoomParticipantState {
   get storage() {
     return this.state.storage;
   }
+  /** Latest visible video-grid report. Null means no report is available to this client. */
+  get viewport() {
+    return this.state.viewport;
+  }
 
   [replaceState](state: RoomParticipantState): void {
     this.#state = state;

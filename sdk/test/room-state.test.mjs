@@ -4,12 +4,23 @@ import { LiveSessionClient, LocalParticipant, RemoteParticipant } from "../dist/
 import { self, sessionServer, snapshot } from "./fixture.mjs";
 
 const host = { cid: "100|1", uid: 100, did: 1, r: "Host", p: { name: "Host" } };
+const agentSnapshot = { ...snapshot, self: { ...self, r: "Agent" } };
 const mic = { id: "mic-1", label: "USB microphone", kind: "audioinput" };
 const selection = { current: null, pending: null, paused: false };
 const selected = {
   audioinput: { ...selection, current: mic.id, echoCancellation: true, noiseSuppression: false },
   audiooutput: selection,
   videoinput: selection,
+};
+const viewport = {
+  layout: "auto",
+  effectiveLayout: "local-floating",
+  width: 800,
+  height: 500,
+  tiles: [
+    { cid: host.cid, x: 584, y: 16, width: 200, height: 112.5 },
+    { cid: self.cid, x: 0, y: 0, width: 0, height: 0, visible: false },
+  ],
 };
 
 function once(client, type) {
@@ -33,6 +44,7 @@ test("admission hydrates the roster, device reports and the local recording assi
           "device.devices.state": selected,
           "device.battery.status": { level: 0, charging: true },
           "device.storage.status": { bytes: 0, raw: 0, compressed: 0 },
+          "device.viewport": viewport,
         },
       },
     },
@@ -48,6 +60,7 @@ test("admission hydrates the roster, device reports and the local recording assi
   assert.equal(state.selfId, self.cid);
   assert.deepEqual(state.recording, { id: "42" });
   assert.deepEqual(state.participants[self.cid].recording, { id: "42", status: "recording" });
+  assert.equal(state.participants[self.cid].viewport, null);
   assert.deepEqual(state.participants[host.cid], {
     id: host.cid,
     name: "Host",
@@ -57,11 +70,98 @@ test("admission hydrates the roster, device reports and the local recording assi
     selectedDevices: selected,
     battery: { level: 0, charging: true },
     storage: { bytes: 0, compressed: 0, raw: 0 },
+    viewport,
     recording: null,
   });
   assert.throws(() => {
     state.participants[host.cid].selectedDevices.audioinput.current = "changed";
   }, TypeError);
+});
+
+test("a live viewport report updates the stable handle and emits an immutable snapshot", async (t) => {
+  const server = await sessionServer(t, { participants: [host], joinSnapshot: agentSnapshot });
+  const client = new LiveSessionClient();
+  t.after(() => client.close());
+  const room = await client.joinAsGuest(server.guestUrl);
+  const hostHandle = room.getParticipantById(host.cid);
+  const before = hostHandle.state;
+  const liveChanges = [];
+  const stateChanges = [];
+  room.on("participantViewportChanged", (participant) =>
+    liveChanges.push({ participant, viewport: participant.viewport, room: room.snapshot }),
+  );
+  room.onStateChange("participantViewportChanged", (state) => stateChanges.push(state));
+
+  const received = once(room.protocol, "device.viewport");
+  server.send({ type: "device.viewport", p: host.cid, data: viewport });
+  await received;
+
+  assert.equal(liveChanges.length, 1);
+  assert.equal(liveChanges[0].participant, hostHandle);
+  assert.equal(liveChanges[0].room, room.snapshot);
+  assert.equal(liveChanges[0].viewport, room.snapshot.participants[host.cid].viewport);
+  assert.equal(stateChanges.length, 1);
+  assert.equal(stateChanges[0], hostHandle.state);
+  assert.equal(before.viewport, null);
+  assert.deepEqual(hostHandle.viewport, viewport);
+  assert.ok(Object.isFrozen(hostHandle.viewport));
+  assert.ok(Object.isFrozen(hostHandle.viewport.tiles));
+  assert.ok(hostHandle.viewport.tiles.every(Object.isFrozen));
+});
+
+test("duplicate and malformed live viewport reports preserve the last valid state", async (t) => {
+  const server = await sessionServer(t, {
+    participants: [host],
+    joinSnapshot: { ...agentSnapshot, state: { [host.cid]: { "device.viewport": viewport } } },
+  });
+  const client = new LiveSessionClient();
+  t.after(() => client.close());
+  const room = await client.joinAsGuest(server.guestUrl);
+  const before = room.snapshot;
+  const changes = [];
+  room.on("participantViewportChanged", (participant) => changes.push(participant));
+  room.on("roomStateChanged", (state) => changes.push(state));
+
+  const duplicate = once(room.protocol, "device.viewport");
+  server.send({ type: "device.viewport", p: host.cid, data: viewport });
+  await duplicate;
+  const malformed = once(room.protocol, "device.viewport");
+  server.send({
+    type: "device.viewport",
+    p: host.cid,
+    data: { ...viewport, tiles: [{ ...viewport.tiles[0], visible: "false" }] },
+  });
+  await malformed;
+
+  assert.equal(room.snapshot, before);
+  assert.deepEqual(room.getParticipantById(host.cid).viewport, viewport);
+  assert.deepEqual(changes, []);
+});
+
+test("resume hydrates the stored viewport before notifying listeners", async (t) => {
+  const server = await sessionServer(t, {
+    participants: [host],
+    joinSnapshot: { ...agentSnapshot, state: { [host.cid]: { "device.viewport": viewport } } },
+  });
+  const client = new LiveSessionClient();
+  t.after(() => client.close());
+  const room = await client.joinAsGuest(server.guestUrl);
+  const hostHandle = room.getParticipantById(host.cid);
+  const received = once(room.protocol, "device.viewport");
+  server.send({ type: "device.viewport", p: host.cid, data: { ...viewport, tiles: [] } });
+  await received;
+  const beforeResume = hostHandle.state;
+  const changes = [];
+  room.onStateChange("participantViewportChanged", (state) => changes.push(state));
+
+  const resumed = once(room.protocol, "joined");
+  server.close();
+  await resumed;
+
+  assert.equal(room.getParticipantById(host.cid), hostHandle);
+  assert.deepEqual(beforeResume.viewport.tiles, []);
+  assert.deepEqual(hostHandle.viewport, viewport);
+  assert.deepEqual(changes, [hostHandle.state]);
 });
 
 test("live reports publish granular changes once, after the snapshot changes", async (t) => {
@@ -145,16 +245,27 @@ test("resume reconciles membership and scoped telemetry while retaining locally 
   const battery = once(client, "device.battery.status");
   peer.send({ type: "device.battery.status", p: host.cid, data: { level: 75 } });
   await battery;
+  const reportedViewport = once(client, "device.viewport");
+  peer.send({ type: "device.viewport", p: host.cid, data: viewport });
+  await reportedViewport;
   const joined = once(client, "room.joined");
   peer.send({ type: "room.joined", data: { ...host, cid: "88|1", r: "Agent" } });
   await joined;
   const removed = [];
+  const hostHandle = client.room.getParticipantById(host.cid);
+  const beforeResume = hostHandle.state;
+  const viewportChanges = [];
   client.onStateChange("participantLeft", (p) => removed.push(p.id));
+  client.room.on("participantViewportChanged", (p) => viewportChanges.push([p, p.viewport]));
   const resumed = once(client, "joined");
   peer.close();
   await resumed;
   assert.deepEqual(removed, ["88|1"]);
   assert.equal(client.roomState.participants[host.cid].battery, null);
+  assert.equal(client.room.getParticipantById(host.cid), hostHandle);
+  assert.equal(hostHandle.viewport, null);
+  assert.deepEqual(beforeResume.viewport, viewport);
+  assert.deepEqual(viewportChanges, [[hostHandle, null]]);
   assert.equal(client.roomState.participants[self.cid], local);
 });
 

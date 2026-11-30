@@ -62,6 +62,8 @@ export interface Room {
    * Subscribe to future changes. Participant events supply live handles; `connectionStateChanged`
    * supplies the new signaling state and, on terminal disconnect, the reason.
    * The roster is already updated when the listener runs. Call the returned function to unsubscribe.
+   * Read a participant's initial `viewport` from the roster. `participantViewportChanged`
+   * fires when an existing participant's visible report changes, including to null on resume.
    * @example
    * const off = room.on("participantSelectedDeviceChanged", (peer, kind) => {
    *   console.log(peer.name, kind, peer.selectedDevices?.[kind].current);

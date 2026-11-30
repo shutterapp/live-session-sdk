@@ -233,8 +233,9 @@ Use `roomStateChanged` for the whole snapshot or `roomRecordingChanged` for
 the room's active take. Participant events carry the affected participant:
 `participantJoined`, `participantLeft`, `participantNameChanged`,
 `participantRoleChanged`, `participantRecordingChanged`, `participantDevicesChanged`,
-`participantSelectedDevicesChanged`, `participantBatteryChanged`, and
-`participantStorageChanged`. `participantLeft` carries the departed handle.
+`participantSelectedDevicesChanged`, `participantBatteryChanged`,
+`participantStorageChanged`, and `participantViewportChanged`. `participantLeft`
+carries the departed handle.
 For event-time values in an asynchronous participant listener, use
 `room.onStateChange(...)`, which delivers immutable snapshots.
 
@@ -244,6 +245,15 @@ reconcile membership and visible state. Unreported or scope-filtered fields are
 an individual recorder's status are separate. Live does not include remote
 recorder status on resume, so it stays unknown until reported again.
 The snapshot remains readable as last-known state after disconnect.
+
+`participant.viewport` (also in `participant.state` and `room.snapshot`)
+describes the participant's reported video grid in CSS pixels. A tile's `cid`
+identifies who is shown, and `x` and `y` are offsets from the grid's origin.
+The web client omits `visible` for visible tiles and sends `false` for hidden
+ones. Live shares the broadcast and stored reports with Host and Agent
+participants (`participants:read`). Read the initial value after admission;
+`participantViewportChanged` reports later changes, including to `null` if a
+resume reply no longer includes the report.
 
 ### Commands and events
 

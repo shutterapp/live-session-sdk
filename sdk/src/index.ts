@@ -40,6 +40,8 @@ export type {
   RoomState,
   RoomParticipantState,
   ParticipantRecording,
+  ParticipantViewport,
+  ParticipantViewportTile,
   RoomChangeMap,
   RoomChangeHandler,
 } from "./room-state.js";
