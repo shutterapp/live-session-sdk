@@ -30,13 +30,17 @@ On stderr, `producer.viewerViewport` logs the viewer’s ID, name, and tile aspe
 
 ## Run the assistant agent
 
-The [assistant agent](assistant-agent/) takes a guest URL as its argument. It joins the session and captions host speech.
+The [assistant agent](assistant-agent/) joins as Agent and captions host speech.
+Set `STUDIO_BASE_URL` and `STUDIO_API_TOKEN` in `examples/.env` or export them as
+for the Producer. Pass the Arbor session's numeric shoot ID. The assistant
+looks up that photo shoot's details and joins using its Agent invitation.
+The Arbor Dashboard API must return `agentJoinToken` on the details response.
 
 When the host starts a recording, the assistant records its outgoing caption video and silent audio. It keeps the WebM in `examples/assistant-agent/recordings/` and uploads it to the session as the assistant's track.
 
 ```sh
 pnpm install:chromium
-mise run example:assistant -- '<guest URL>'
+mise run example:assistant -- '<shoot ID>'
 ```
 
 Press Ctrl+C to leave the room.

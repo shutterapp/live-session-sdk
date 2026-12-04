@@ -269,46 +269,42 @@ test("resume reconciles membership and scoped telemetry while retaining locally 
   assert.equal(client.roomState.participants[self.cid], local);
 });
 
-test(
-  "the joined room stays current across admission, participant changes and resume",
-  { timeout: 8000 },
-  async (t) => {
-    const legacy = { ...host, cid: "101|1", l: true };
-    const peer = await sessionServer(t, { waiting: true, participants: [self, host, legacy] });
-    const client = new LiveSessionClient();
-    t.after(() => client.close());
-    const room = await client.joinAsGuest(peer.guestUrl);
-    const waiting = room.snapshot;
-    const admission = once(room.protocol, "joined");
-    peer.admit();
-    await admission;
-    assert.equal(waiting.area, "WaitingRoom");
-    assert.equal(room.snapshot.area, "Live");
-    assert.equal(room.remoteParticipants.has(room.localParticipant.id), false);
-    assert.equal(room.remoteParticipants.get(legacy.cid).isLegacy, true);
-    const remotes = room.remoteParticipants;
-    const retained = remotes.get(legacy.cid);
-    const originalHost = remotes.get(host.cid);
-    assert.ok(room.localParticipant instanceof LocalParticipant);
-    assert.ok(originalHost instanceof RemoteParticipant);
-    assert.equal(room.getParticipantById(self.cid), room.localParticipant);
-    assert.equal(originalHost.state, room.snapshot.participants[host.cid]);
+test("the joined room stays current across admission, participant changes and resume", { timeout: 8000 }, async (t) => {
+  const legacy = { ...host, cid: "101|1", l: true };
+  const peer = await sessionServer(t, { waiting: true, participants: [self, host, legacy] });
+  const client = new LiveSessionClient();
+  t.after(() => client.close());
+  const room = await client.joinAsGuest(peer.guestUrl);
+  const waiting = room.snapshot;
+  const admission = once(room.protocol, "joined");
+  peer.admit();
+  await admission;
+  assert.equal(waiting.area, "WaitingRoom");
+  assert.equal(room.snapshot.area, "Live");
+  assert.equal(room.remoteParticipants.has(room.localParticipant.id), false);
+  assert.equal(room.remoteParticipants.get(legacy.cid).isLegacy, true);
+  const remotes = room.remoteParticipants;
+  const retained = remotes.get(legacy.cid);
+  const originalHost = remotes.get(host.cid);
+  assert.ok(room.localParticipant instanceof LocalParticipant);
+  assert.ok(originalHost instanceof RemoteParticipant);
+  assert.equal(room.getParticipantById(self.cid), room.localParticipant);
+  assert.equal(originalHost.state, room.snapshot.participants[host.cid]);
 
-    const left = once(room, "participantLeft");
-    peer.send({ type: "room.left", data: { cid: host.cid } });
-    assert.equal(await left, originalHost);
-    assert.equal(remotes.has(host.cid), false);
-    const resume = once(room.protocol, "joined");
-    peer.close();
-    await resume;
-    assert.equal(client.room, room);
-    assert.equal(room.remoteParticipants, remotes);
-    assert.equal(room.getParticipantById(legacy.cid), retained);
-    assert.notEqual(room.getParticipantById(host.cid), originalHost);
-    assert.equal(room.remoteParticipants.get(host.cid).role, "Host");
-    assert.equal(room.snapshot.area, "Live");
-  },
-);
+  const left = once(room, "participantLeft");
+  peer.send({ type: "room.left", data: { cid: host.cid } });
+  assert.equal(await left, originalHost);
+  assert.equal(remotes.has(host.cid), false);
+  const resume = once(room.protocol, "joined");
+  peer.close();
+  await resume;
+  assert.equal(client.room, room);
+  assert.equal(room.remoteParticipants, remotes);
+  assert.equal(room.getParticipantById(legacy.cid), retained);
+  assert.notEqual(room.getParticipantById(host.cid), originalHost);
+  assert.equal(room.remoteParticipants.get(host.cid).role, "Host");
+  assert.equal(room.snapshot.area, "Live");
+});
 
 test("a local speaker switch emits its kind and live handle once while the old snapshot stays readable", async (t) => {
   const peer = await sessionServer(t);

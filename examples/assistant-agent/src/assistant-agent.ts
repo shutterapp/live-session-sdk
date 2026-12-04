@@ -1,12 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import {
-  defineAgent,
-  type JsonObject,
-  type Room,
-  type RoomState,
-} from "@shutter-studio/live-session-sdk";
+import { defineAgent, type JsonObject, type Room, type RoomState } from "@shutter-studio/live-session-sdk";
 import { ParakeetTranscriber, type ParakeetOptions } from "@shutter-studio/caption-media/parakeet";
 import { CaptionChannel } from "@shutter-studio/caption-media/caption-channel";
 import { announceCaptionDevices } from "@shutter-studio/caption-media/devices";
@@ -23,10 +18,7 @@ function dumpRoomState(state: RoomState): void {
   );
 }
 
-export function createAssistantAgent(
-  options: ParakeetOptions,
-  log: (operation: string, error?: boolean) => void,
-) {
+export function createAssistantAgent(options: ParakeetOptions, log: (operation: string, error?: boolean) => void) {
   return defineAgent({
     entry: async ({ room, signal, onShutdown }) => {
       const assistant = new AssistantAgent(room, options, log);
@@ -49,11 +41,7 @@ export class AssistantAgent {
   #stopped = false;
   #log: (operation: string, error?: boolean) => void;
 
-  constructor(
-    room: Room,
-    options: ParakeetOptions,
-    log: (operation: string, error?: boolean) => void,
-  ) {
+  constructor(room: Room, options: ParakeetOptions, log: (operation: string, error?: boolean) => void) {
     this.#room = room;
     this.#log = log;
     this.#channel = new CaptionChannel(
@@ -91,9 +79,7 @@ export class AssistantAgent {
       const recordingId = snapshot.recording?.id ?? null;
       if (recordingId === lastRecordingId) return;
       lastRecordingId = recordingId;
-      this.#log(
-        recordingId === null ? "room.recording idle" : `room.recording active id=${recordingId}`,
-      );
+      this.#log(recordingId === null ? "room.recording idle" : `room.recording active id=${recordingId}`);
     };
     this.#unsubscribeRecording = this.#room.on("roomRecordingChanged", logRecording);
     logRecording(this.#room.snapshot);
@@ -141,9 +127,7 @@ export class AssistantAgent {
   }
 
   syncParticipants(): void {
-    const id = [...this.#room.remoteParticipants.values()].find(
-      (p) => p.role === "Host" && !p.isLegacy,
-    )?.id;
+    const id = [...this.#room.remoteParticipants.values()].find((p) => p.role === "Host" && !p.isLegacy)?.id;
     if (id === this.#hostId) return;
 
     this.#hostId = id;
@@ -178,11 +162,7 @@ export class AssistantAgent {
     this.#unsubscribe?.();
     this.#unsubscribeState?.();
     this.#unsubscribeRecording?.();
-    await Promise.all([
-      this.#room.localParticipant.stopMedia(),
-      this.#transcriber.stop(),
-      this.#channel.stop(),
-    ]);
+    await Promise.all([this.#room.localParticipant.stopMedia(), this.#transcriber.stop(), this.#channel.stop()]);
   }
 
   #announceDevices(): void {

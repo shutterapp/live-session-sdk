@@ -54,11 +54,7 @@ export function matrixVideo(): MatrixVideo {
     if (stopped) return;
     const now = performance.now();
     const tick = reducedMotion ? 0 : Math.floor(now / (1000 / 15));
-    const listening =
-      state.transcriptionAvailable &&
-      state.hostPresent &&
-      state.listening &&
-      now - lastAudioAt < 1_500;
+    const listening = state.transcriptionAvailable && state.hostPresent && state.listening && now - lastAudioAt < 1_500;
     const status = !state.transcriptionAvailable
       ? "STT OFFLINE"
       : listening
@@ -85,11 +81,7 @@ export function matrixVideo(): MatrixVideo {
         const y = head - tail * 18;
         context.fillStyle = tail === 0 ? palette.head : palette.rain;
         context.globalAlpha = 1 - tail / 9;
-        context.fillText(
-          glyphs[(column * 13 + tail * 7 + Math.floor(tick / 3)) % glyphs.length]!,
-          column * 16,
-          y,
-        );
+        context.fillText(glyphs[(column * 13 + tail * 7 + Math.floor(tick / 3)) % glyphs.length]!, column * 16, y);
       }
     }
     context.globalAlpha = 1;
@@ -152,8 +144,7 @@ export function matrixVideo(): MatrixVideo {
       }
     }
     if (line) lines.push(line);
-    for (const [index, text] of lines.slice(-5).entries())
-      context.fillText(text, 40, 142 + index * 28);
+    for (const [index, text] of lines.slice(-5).entries()) context.fillText(text, 40, 142 + index * 28);
 
     context.fillStyle = palette.background;
     context.fillRect(16, 300, 608, 48);

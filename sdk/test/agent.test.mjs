@@ -64,41 +64,37 @@ test("waiting admission does not invoke entry until the server admits the partic
   assert.equal(ctx.room.snapshot.area, "Live");
 });
 
-test(
-  "managed agents can read the roster and unsubscribe from participant changes",
-  { timeout: 5000 },
-  async (t) => {
-    const peer = await sessionServer(t);
-    const ready = Promise.withResolvers();
-    const done = runAgent(
-      defineAgent({
-        entry: async (ctx) => {
-          ready.resolve(ctx);
-        },
-      }),
-      { guestUrl: peer.guestUrl },
-    );
-    const ctx = await ready.promise;
-    t.after(async () => {
-      ctx.shutdown();
-      await done;
-    });
-    const id = ctx.room.localParticipant.id;
-    const reports = [];
-    const unsubscribe = ctx.room.onStateChange("participantBatteryChanged", (p) => {
-      reports.push(p.battery.level);
-    });
-
-    ctx.room.protocol.publish("device.battery.status", { level: 80 });
-    unsubscribe();
-    ctx.room.protocol.publish("device.battery.status", { level: 79 });
+test("managed agents can read the roster and unsubscribe from participant changes", { timeout: 5000 }, async (t) => {
+  const peer = await sessionServer(t);
+  const ready = Promise.withResolvers();
+  const done = runAgent(
+    defineAgent({
+      entry: async (ctx) => {
+        ready.resolve(ctx);
+      },
+    }),
+    { guestUrl: peer.guestUrl },
+  );
+  const ctx = await ready.promise;
+  t.after(async () => {
     ctx.shutdown();
     await done;
+  });
+  const id = ctx.room.localParticipant.id;
+  const reports = [];
+  const unsubscribe = ctx.room.onStateChange("participantBatteryChanged", (p) => {
+    reports.push(p.battery.level);
+  });
 
-    assert.equal(ctx.room.snapshot.participants[id].battery.level, 79);
-    assert.deepEqual(reports, [80]);
-  },
-);
+  ctx.room.protocol.publish("device.battery.status", { level: 80 });
+  unsubscribe();
+  ctx.room.protocol.publish("device.battery.status", { level: 79 });
+  ctx.shutdown();
+  await done;
+
+  assert.equal(ctx.room.snapshot.participants[id].battery.level, 79);
+  assert.deepEqual(reports, [80]);
+});
 
 test("entry failure runs every registered cleanup in reverse order and leaves the room", async (t) => {
   const peer = await sessionServer(t);
@@ -216,70 +212,62 @@ test("one definition creates independent concurrent runs", async (t) => {
   assert.notEqual(contexts[0].room, contexts[1].room);
 });
 
-test(
-  "transport recovery resumes the room without invoking entry a second time",
-  { timeout: 10_000 },
-  async (t) => {
-    const peer = await sessionServer(t);
-    const shutdown = new AbortController();
-    t.after(() => shutdown.abort());
-    const ready = Promise.withResolvers();
-    const resumed = Promise.withResolvers();
-    let entries = 0;
-    const done = runAgent(
-      defineAgent({
-        entry: async (ctx) => {
-          entries++;
-          ctx.room.protocol.on("joined", (event) => resumed.resolve(event));
-          ready.resolve();
-        },
-      }),
-      { guestUrl: peer.guestUrl, signal: shutdown.signal },
-    );
-    await ready.promise;
-
-    peer.close();
-    const event = await resumed.promise;
-    shutdown.abort();
-    await done;
-
-    assert.equal(entries, 1);
-    assert.equal(event.data.area, "Live");
-    assert.equal(peer.messages.filter((message) => message.cmd === "resume").length, 1);
-  },
-);
-
-test(
-  "managed shutdown waits for Chromium media cleanup before completing",
-  { timeout: 25_000 },
-  async (t) => {
-    const peer = await sessionServer(t);
-    const shutdown = new AbortController();
-    t.after(() => shutdown.abort());
-    const ready = Promise.withResolvers();
-    const operations = [];
-    const done = runAgent(
-      defineAgent({
-        entry: async (ctx) => {
-          await ctx.room.startMedia({ sourceScript: testSourceScript, iceServers: [] });
-          ready.resolve();
-        },
-      }),
-      {
-        guestUrl: peer.guestUrl,
-        signal: shutdown.signal,
-        connection: { logger: (entry) => operations.push(entry.operation) },
+test("transport recovery resumes the room without invoking entry a second time", { timeout: 10_000 }, async (t) => {
+  const peer = await sessionServer(t);
+  const shutdown = new AbortController();
+  t.after(() => shutdown.abort());
+  const ready = Promise.withResolvers();
+  const resumed = Promise.withResolvers();
+  let entries = 0;
+  const done = runAgent(
+    defineAgent({
+      entry: async (ctx) => {
+        entries++;
+        ctx.room.protocol.on("joined", (event) => resumed.resolve(event));
+        ready.resolve();
       },
-    );
-    await ready.promise;
+    }),
+    { guestUrl: peer.guestUrl, signal: shutdown.signal },
+  );
+  await ready.promise;
 
-    shutdown.abort();
-    await done;
+  peer.close();
+  const event = await resumed.promise;
+  shutdown.abort();
+  await done;
 
-    assert.ok(operations.indexOf("media.stopped") < operations.indexOf("agent.stopped"));
-    assert.ok(operations.includes("media.stopped"));
-  },
-);
+  assert.equal(entries, 1);
+  assert.equal(event.data.area, "Live");
+  assert.equal(peer.messages.filter((message) => message.cmd === "resume").length, 1);
+});
+
+test("managed shutdown waits for Chromium media cleanup before completing", { timeout: 25_000 }, async (t) => {
+  const peer = await sessionServer(t);
+  const shutdown = new AbortController();
+  t.after(() => shutdown.abort());
+  const ready = Promise.withResolvers();
+  const operations = [];
+  const done = runAgent(
+    defineAgent({
+      entry: async (ctx) => {
+        await ctx.room.startMedia({ sourceScript: testSourceScript, iceServers: [] });
+        ready.resolve();
+      },
+    }),
+    {
+      guestUrl: peer.guestUrl,
+      signal: shutdown.signal,
+      connection: { logger: (entry) => operations.push(entry.operation) },
+    },
+  );
+  await ready.promise;
+
+  shutdown.abort();
+  await done;
+
+  assert.ok(operations.indexOf("media.stopped") < operations.indexOf("agent.stopped"));
+  assert.ok(operations.includes("media.stopped"));
+});
 
 test("context shutdown ends one run without a process signal", async (t) => {
   const peer = await sessionServer(t);

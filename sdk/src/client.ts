@@ -1,8 +1,5 @@
 import { createRequire } from "node:module";
-import type {
-  AlwaysConnected as ConnectionManager,
-  ConnectionStateChangeEvent,
-} from "@deilux/websocket-js";
+import type { AlwaysConnected as ConnectionManager, ConnectionStateChangeEvent } from "@deilux/websocket-js";
 import { parseGuestUrl, type GuestSessionAddress } from "./guest-url.js";
 import {
   object,
@@ -15,13 +12,7 @@ import {
 } from "./protocol.js";
 import type { MediaOptions, MediaPublisher } from "./media.js";
 import type { DeviceList, DeviceState } from "./devices.js";
-import {
-  bindRoom,
-  type DisconnectReason,
-  type Room,
-  type RoomConnectionState,
-  type RoomEventMap,
-} from "./room.js";
+import { bindRoom, type DisconnectReason, type Room, type RoomConnectionState, type RoomEventMap } from "./room.js";
 import { ParticipantRoster } from "./participants.js";
 import {
   hydrateRoom,
@@ -46,6 +37,15 @@ export interface HostSession extends ApiAccess {
   roomId: string;
   sessionId?: string;
 }
+
+export interface AgentSession {
+  /** Deployment base URL, for example the Arbor Capture origin. */
+  baseUrl: string;
+  /** The room ID is the `uid` on the Arbor sessions list item. */
+  roomId: string;
+  agentJoinToken: string;
+}
+
 type SessionAddress = Pick<GuestSessionAddress, "baseUrl" | "roomId"> & {
   sessionId?: string;
   guestToken?: string;
@@ -86,6 +86,7 @@ export class LiveSessionClient {
   #address?: SessionAddress;
   #access?: ApiAccess;
   #hostToken?: string;
+  #agentJoinToken?: string;
   #options: ClientOptions;
   #connection?: ConnectionManager;
   #connectionState: RoomConnectionState = "disconnected";
@@ -134,14 +135,13 @@ export class LiveSessionClient {
     } else options = target;
     this.#options = options;
     for (const value of [options.timeoutMs ?? 15_000, options.heartbeatMs ?? 10_000]) {
-      if (!Number.isFinite(value) || value <= 0)
-        throw new Error("Timeouts must be positive numbers");
+      if (!Number.isFinite(value) || value <= 0) throw new Error("Timeouts must be positive numbers");
     }
   }
 
   /** Selected session address. Throws before a target is chosen; a guest address contains a credential. */
   get address(): SessionAddress {
-    if (!this.#address) throw new Error("Choose a session with joinAsHost() or joinAsGuest()");
+    if (!this.#address) throw new Error("Choose a session with joinAsHost(), joinAsGuest(), or joinAsAgent()");
     return this.#address;
   }
 
@@ -185,6 +185,28 @@ export class LiveSessionClient {
     return this.#connectAndKnock();
   }
 
+  /** Exchange a room-bound Agent invite and request Live admission. The room may still be in WaitingRoom. */
+  async joinAsAgent({ baseUrl, roomId, agentJoinToken }: AgentSession): Promise<Room> {
+    this.#requireUnused();
+    if (typeof roomId !== "string" || !roomId.trim()) throw new Error("An Agent room ID is required");
+    if (typeof agentJoinToken !== "string" || !agentJoinToken.trim())
+      throw new Error("An Agent join token is required");
+
+    let url: URL;
+    try {
+      url = new URL(baseUrl);
+    } catch {
+      throw new Error("Invalid Agent base URL");
+    }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+      throw new Error("Invalid Agent base URL");
+
+    this.#address = { baseUrl: url.href.replace(/\/+$/, ""), roomId };
+    this.#hostToken = undefined;
+    this.#agentJoinToken = agentJoinToken;
+    return this.#connectAndKnock();
+  }
+
   #setHost(target: HostSession): void {
     const { roomId, sessionId } = target;
     if (!roomId?.trim() || (sessionId !== undefined && !/^[1-9]\d*$/.test(sessionId)))
@@ -198,9 +220,9 @@ export class LiveSessionClient {
   }
 
   async #connectAndKnock(): Promise<Room> {
-    await this.connect();
+    const snapshot = await this.connect();
     try {
-      await this.knock();
+      if (!this.#agentJoinToken || snapshot.area !== "Live") await this.knock();
       return this.room!;
     } catch (error) {
       await this.close();
@@ -209,8 +231,7 @@ export class LiveSessionClient {
   }
 
   #requireUnused(): void {
-    if (this.#started)
-      throw new Error("Client already started; create a new client to connect again");
+    if (this.#started) throw new Error("Client already started; create a new client to connect again");
     if (this.#closed) throw new Error("Client is closed");
   }
 
@@ -237,19 +258,13 @@ export class LiveSessionClient {
   }
 
   /** Subscribe to immutable state changes. Register before connecting to observe the initial snapshot. */
-  onStateChange<K extends keyof RoomChangeMap>(
-    type: K,
-    listener: RoomChangeHandler<K>,
-  ): () => void {
+  onStateChange<K extends keyof RoomChangeMap>(type: K, listener: RoomChangeHandler<K>): () => void {
     return this.#listenForChange((name, value) => {
       if (name === type) return listener(value as RoomChangeMap[K]);
     });
   }
 
-  #onRoomEvent<K extends keyof RoomEventMap>(
-    type: K,
-    listener: (...args: RoomEventMap[K]) => void | Promise<void>,
-  ) {
+  #onRoomEvent<K extends keyof RoomEventMap>(type: K, listener: (...args: RoomEventMap[K]) => void | Promise<void>) {
     return this.#listenForChange((name, _value, args) => {
       if (name === type) return listener(...(args as RoomEventMap[K]));
     });
@@ -294,10 +309,7 @@ export class LiveSessionClient {
 
   /** Request a room recording. Live checks permissions and reads only the first `onBehalfOf` ID. No acknowledgement. */
   startRecording(options: { onBehalfOf?: string[] } = {}): void {
-    this.sendCommand(
-      "record-start",
-      options.onBehalfOf ? { "on-behalf-of": options.onBehalfOf } : {},
-    );
+    this.sendCommand("record-start", options.onBehalfOf ? { "on-behalf-of": options.onBehalfOf } : {});
   }
 
   /** Request a room-wide stop. The optional ID reports which take the caller believes is active. */
@@ -308,25 +320,24 @@ export class LiveSessionClient {
   /** Joins Setup; knock() requests entry to Live. A client instance is single-use. */
   async connect(): Promise<RoomState> {
     this.#requireUnused();
-    if (!this.#address) throw new Error("Choose a session with joinAsHost() or joinAsGuest()");
+    const address = this.address;
     this.#started = true;
     this.#setConnectionState("connecting");
     try {
-      const roomsUrl = this.#options.roomsUrl ?? `${this.address.baseUrl}/api/rooms/v2/join-room`;
+      const roomsUrl = this.#options.roomsUrl ?? `${address.baseUrl}/api/rooms/v2/join-room`;
       const httpUrl = new URL(roomsUrl);
       if (!["http:", "https:"].includes(httpUrl.protocol) || httpUrl.username || httpUrl.password) {
         throw new Error("Rooms endpoint must use HTTP(S) without user credentials");
       }
-      const url = new URL(this.#options.webSocketUrl ?? `${this.address.baseUrl}/api/live/ws`);
+      const url = new URL(this.#options.webSocketUrl ?? `${address.baseUrl}/api/live/ws`);
       if (!this.#options.webSocketUrl) url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       if (!["ws:", "wss:"].includes(url.protocol) || url.username || url.password) {
         throw new Error("WebSocket endpoint must use WS(S) without user credentials");
       }
-      const exchange = this.#hostToken ? "host.exchange" : "guest.exchange";
+      const exchange = this.#agentJoinToken ? "agent.exchange" : this.#hostToken ? "host.exchange" : "guest.exchange";
       if (
         this.#hostToken &&
-        (httpUrl.origin !== new URL(this.address.baseUrl).origin ||
-          url.origin.replace(/^ws/, "http") !== httpUrl.origin)
+        (httpUrl.origin !== new URL(address.baseUrl).origin || url.origin.replace(/^ws/, "http") !== httpUrl.origin)
       )
         throw new Error("Host endpoints must use the API origin");
       this.#log(`${exchange}.started`);
@@ -356,8 +367,8 @@ export class LiveSessionClient {
 
   /** Announce local devices in Live. Omit the recipient ID to broadcast to eligible participants. */
   publishDeviceList(devices: DeviceList, recipientId?: string): void {
-    const list = (["videoinput", "audioinput", "audiooutput", "videooutput"] as const).flatMap(
-      (kind) => (devices[kind] ?? []).map(({ id, label }) => ({ id, label, kind })),
+    const list = (["videoinput", "audioinput", "audiooutput", "videooutput"] as const).flatMap((kind) =>
+      (devices[kind] ?? []).map(({ id, label }) => ({ id, label, kind })),
     );
     this.publish("device.devices.list", list, recipientId);
   }
@@ -372,8 +383,7 @@ export class LiveSessionClient {
     this.#requireJoined();
     if (this.#snapshot?.area !== "Live") throw new Error("Participant must be in Live to publish");
     this.#send("pub", { type, data, ...(recipientId ? { cid: recipientId } : {}) });
-    if (this.#roomState)
-      this.#setRoomState(updateReport(this.#roomState, this.#roomState.selfId, type, data));
+    if (this.#roomState) this.#setRoomState(updateReport(this.#roomState, this.#roomState.selfId, type, data));
     this.#log("participant.event.sent");
   }
 
@@ -387,9 +397,7 @@ export class LiveSessionClient {
       const { MediaPublisher } = await import("./media.js");
       const iceServers =
         options.iceServers ??
-        (await this.#loadIceServers(
-          options.iceUrl ?? `${this.address.baseUrl}/api/legacy-rooms/ice`,
-        ));
+        (await this.#loadIceServers(options.iceUrl ?? `${this.address.baseUrl}/api/legacy-rooms/ice`));
       this.#requireJoined();
       const client = this;
       this.#media = new MediaPublisher(
@@ -414,9 +422,7 @@ export class LiveSessionClient {
       await this.#media?.stop().catch(() => this.#log("media.stop.failed", "error"));
       this.#media = undefined;
       this.#log("media.start.failed", "error");
-      throw new Error(
-        "Unable to start media; check the source script, Playwright Chromium and the ICE endpoint",
-      );
+      throw new Error("Unable to start media; check the source script, Playwright Chromium and the ICE endpoint");
     } finally {
       this.#startingMedia = false;
     }
@@ -471,9 +477,7 @@ export class LiveSessionClient {
     await this.#stoppingMedia;
   }
 
-  async #exchange(
-    endpoint: string,
-  ): Promise<{ credentials: string; deviceId?: string; accessToken?: string }> {
+  async #exchange(endpoint: string): Promise<{ credentials: string; deviceId?: string; accessToken?: string }> {
     let response: Response;
     try {
       response = await fetch(endpoint, {
@@ -485,13 +489,10 @@ export class LiveSessionClient {
           "User-Agent": "studio-live-session-sdk/0.1",
           ...(this.#hostToken && { Authorization: `Bearer ${this.#hostToken}` }),
         },
-        signal: AbortSignal.any([
-          this.#abort.signal,
-          AbortSignal.timeout(this.#options.timeoutMs ?? 15_000),
-        ]),
+        signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(this.#options.timeoutMs ?? 15_000)]),
         body: JSON.stringify({
           roomId: this.address.roomId,
-          joinToken: this.address.guestToken,
+          joinToken: this.#agentJoinToken ?? this.address.guestToken,
           deviceId: this.#options.deviceId,
           device: {
             id: this.#options.deviceId,
@@ -507,9 +508,7 @@ export class LiveSessionClient {
       );
     }
     if (!response.ok)
-      throw new Error(
-        `Rooms ${this.#hostToken ? "host" : "invitation"} exchange rejected (HTTP ${response.status})`,
-      );
+      throw new Error(`Rooms ${this.#hostToken ? "host" : "invitation"} exchange rejected (HTTP ${response.status})`);
     let data: unknown;
     try {
       data = await response.json();
@@ -527,14 +526,13 @@ export class LiveSessionClient {
     }
     if (this.#hostToken && (!object(data.session) || data.session.role !== "host"))
       throw new Error("Rooms did not authorize Host access");
+    if (this.#agentJoinToken && (!object(data.session) || data.session.role !== "agent"))
+      throw new Error("Rooms did not authorize Agent access");
     // ws.url may advertise a legacy signaling server; Photo Session App also uses a configured Live URL.
     return {
       credentials: data.ws.token,
       deviceId: data.deviceId as string | undefined,
-      accessToken:
-        object(data.session) && typeof data.session.token === "string"
-          ? data.session.token
-          : undefined,
+      accessToken: object(data.session) && typeof data.session.token === "string" ? data.session.token : undefined,
     };
   }
 
@@ -555,10 +553,7 @@ export class LiveSessionClient {
         ...(this.#accessToken ? { Authorization: `Bearer ${this.#accessToken}` } : {}),
       },
       body: "{}",
-      signal: AbortSignal.any([
-        this.#abort.signal,
-        AbortSignal.timeout(this.#options.timeoutMs ?? 15_000),
-      ]),
+      signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(this.#options.timeoutMs ?? 15_000)]),
     });
     if (!response.ok) throw new Error("ICE endpoint rejected request");
     const data: unknown = await response.json();
@@ -587,10 +582,7 @@ export class LiveSessionClient {
       const connection = new AlwaysConnected(
         () => {
           const socket = new WebSocket(url);
-          const opening = setTimeout(
-            () => connection.handleWebSocketError(socket),
-            this.#options.timeoutMs ?? 15_000,
-          );
+          const opening = setTimeout(() => connection.handleWebSocketError(socket), this.#options.timeoutMs ?? 15_000);
           socket.addEventListener("open", () => {
             clearTimeout(opening);
             clearTimeout(timer);
@@ -616,11 +608,7 @@ export class LiveSessionClient {
                 }));
             return true;
           } catch (error) {
-            if (
-              connection.websocket !== socket ||
-              connection.state === ConnectionState.Reconnecting
-            )
-              return false;
+            if (connection.websocket !== socket || connection.state === ConnectionState.Reconnecting) return false;
             clearTimeout(timer);
             reject(error);
             this.#shutdown(this.#snapshot ? "resumeFailed" : "connectionFailed");
@@ -714,8 +702,7 @@ export class LiveSessionClient {
       if (request) {
         clearTimeout(request.timer);
         this.#pending.delete(String(message.rid));
-        if (message.error != null)
-          request.reject(new Error("Live command was rejected by the server"));
+        if (message.error != null) request.reject(new Error("Live command was rejected by the server"));
         else if (["join", "resume", "knock"].includes(request.cmd)) {
           try {
             this.#acceptSnapshot(message.data);
@@ -755,8 +742,13 @@ export class LiveSessionClient {
 
   #acceptSnapshot(data: unknown): void {
     const snapshot = roomSnapshot(data);
-    if (this.#hostToken && snapshot.self.r !== "Host")
-      throw new Error("Live did not authorize Host access");
+    if (this.#hostToken && snapshot.self.r !== "Host") throw new Error("Live did not authorize Host access");
+    if (this.#agentJoinToken) {
+      if (snapshot.self.r !== "Agent") throw new Error("Live did not authorize Agent access");
+      // Live session IDs start with the room ID, followed by a separator and a session UUID.
+      if (!snapshot.sid.startsWith(`${this.address.roomId}|`))
+        throw new Error("Live returned an Agent admission for a different room");
+    }
     this.#snapshot = snapshot;
     this.#setRoomState(hydrateRoom(snapshot, this.#roomState));
   }
@@ -787,9 +779,7 @@ export class LiveSessionClient {
   #notifyChange(...change: Parameters<ChangeListener>): void {
     for (const listener of this.#changeListeners) {
       try {
-        void Promise.resolve(listener(...change)).catch(() =>
-          this.#log("event.handler.failed", "error"),
-        );
+        void Promise.resolve(listener(...change)).catch(() => this.#log("event.handler.failed", "error"));
       } catch {
         this.#log("event.handler.failed", "error");
       }
@@ -823,8 +813,7 @@ export class LiveSessionClient {
       .then((data) => {
         const received = Date.now();
         this.#latency = Math.round((received - sentAt) / 2);
-        if (object(data) && typeof data.ts === "number")
-          this.#clockOffsetMs = data.ts + this.#latency - received;
+        if (object(data) && typeof data.ts === "number") this.#clockOffsetMs = data.ts + this.#latency - received;
       })
       .catch(() => {
         if (
@@ -848,14 +837,10 @@ export class LiveSessionClient {
   }
 
   #validateCommand(cmd: string, args: JsonObject): void {
-    if (
-      !cmd.trim() ||
-      ["join", "resume", "knock", "leave", "pub", "ping"].includes(cmd.toLowerCase())
-    ) {
+    if (!cmd.trim() || ["join", "resume", "knock", "leave", "pub", "ping"].includes(cmd.toLowerCase())) {
       throw new Error("Use the dedicated lifecycle or publish method for this command");
     }
-    if ("cmd" in args || "mid" in args)
-      throw new Error("Command arguments cannot override protocol fields");
+    if ("cmd" in args || "mid" in args) throw new Error("Command arguments cannot override protocol fields");
   }
 
   #setConnectionState(state: RoomConnectionState, reason?: DisconnectReason): void {
@@ -888,9 +873,7 @@ export class LiveSessionClient {
   #emit(event: SessionEvent): void {
     for (const listener of this.#listeners) {
       try {
-        void Promise.resolve(listener(event)).catch(() =>
-          this.#log("event.handler.failed", "error"),
-        );
+        void Promise.resolve(listener(event)).catch(() => this.#log("event.handler.failed", "error"));
       } catch {
         this.#log("event.handler.failed", "error");
       }

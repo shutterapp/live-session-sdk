@@ -116,9 +116,7 @@ export class ParticipantRoster {
   localParticipant!: LocalParticipant;
   readonly remoteParticipants = new Map<string, RemoteParticipant>();
   getParticipantById(id: string): RoomParticipant | undefined {
-    return this.localParticipant.id === id
-      ? this.localParticipant
-      : this.remoteParticipants.get(id);
+    return this.localParticipant.id === id ? this.localParticipant : this.remoteParticipants.get(id);
   }
 
   update(next: RoomState, client: LiveSessionClient): Map<string, RoomParticipant> {

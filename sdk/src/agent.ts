@@ -1,4 +1,4 @@
-import { LiveSessionClient, type ClientOptions } from "./client.js";
+import { LiveSessionClient, type AgentSession, type ClientOptions } from "./client.js";
 import { bindRoom, type Room } from "./room.js";
 
 export interface RunContext {
@@ -15,10 +15,18 @@ export interface AgentDefinition {
   entry(context: RunContext): Promise<void>;
 }
 
-export interface RunOptions {
-  guestUrl: string;
+interface RunLifecycleOptions {
   connection?: ClientOptions;
   signal?: AbortSignal;
+}
+
+export interface RunOptions extends RunLifecycleOptions {
+  guestUrl: string;
+}
+
+export interface AgentRunOptions extends RunLifecycleOptions {
+  agentSession: AgentSession;
+  guestUrl?: never;
 }
 
 /** Define an agent's entry point without joining a session. Pass the result to `runAgent()`. */
@@ -26,10 +34,13 @@ export function defineAgent(definition: AgentDefinition): AgentDefinition {
   return definition;
 }
 
-/** Join as a guest and call `entry` once after Live admission. Resolves after shutdown and cleanup; abort `signal` to leave. */
-export async function runAgent(definition: AgentDefinition, options: RunOptions): Promise<void> {
+/** Call `entry` once after Live admission. Resolves after shutdown and cleanup; abort `signal` to leave. */
+export async function runAgent(definition: AgentDefinition, options: RunOptions | AgentRunOptions): Promise<void> {
   if (options.signal?.aborted) return;
-  const client = new LiveSessionClient(options.guestUrl, options.connection);
+  const client =
+    "agentSession" in options
+      ? new LiveSessionClient(options.connection)
+      : new LiveSessionClient(options.guestUrl, options.connection);
   const controller = new AbortController();
   let finish!: () => void;
   const finished = new Promise<void>((resolve) => {
@@ -90,7 +101,8 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
       queueMicrotask(() => {
         if (!stopping) stop(new Error("Live connection rejected: duplicate session"));
       });
-    if (event.type === "disconnected")
+    // During startup, the pending join or admission wait reports the specific failure.
+    if (event.type === "disconnected" && entry)
       queueMicrotask(() => {
         if (!stopping) stop(new Error("Live connection closed"));
       });
@@ -99,11 +111,16 @@ export async function runAgent(definition: AgentDefinition, options: RunOptions)
   try {
     if (options.signal?.aborted) stop();
     if (!stopping) {
-      const snapshot = await client.connect();
-      if (!stopping && snapshot.area !== "Live") await client.knock();
+      if ("agentSession" in options) {
+        await client.joinAsAgent(options.agentSession);
+      } else {
+        const snapshot = await client.connect();
+        if (!stopping && snapshot.area !== "Live") await client.knock();
+      }
       if (!stopping) await client.room!.waitUntilLive({ signal: controller.signal });
       if (!stopping) {
         const room = client.room!;
+        if (room.connectionState === "disconnected") throw new Error("Live connection closed");
         const context: RunContext = {
           room: bindRoom(client, room, room.on, subscribe),
           signal: controller.signal,

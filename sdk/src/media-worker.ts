@@ -119,14 +119,12 @@ export async function installMediaWorker({
     for (const sender of peer.pc.getSenders()) {
       if (sender.track?.kind !== "video") continue;
       const parameters = sender.getParameters();
-      if (videoEncoding.degradationPreference)
-        parameters.degradationPreference = videoEncoding.degradationPreference;
+      if (videoEncoding.degradationPreference) parameters.degradationPreference = videoEncoding.degradationPreference;
       for (const encoding of parameters.encodings) {
         if (videoEncoding.scaleResolutionDownBy !== undefined)
           encoding.scaleResolutionDownBy = videoEncoding.scaleResolutionDownBy;
         if (videoEncoding.maxBitrate !== undefined) encoding.maxBitrate = videoEncoding.maxBitrate;
-        if (videoEncoding.maxFramerate !== undefined)
-          encoding.maxFramerate = videoEncoding.maxFramerate;
+        if (videoEncoding.maxFramerate !== undefined) encoding.maxFramerate = videoEncoding.maxFramerate;
       }
       await sender.setParameters(parameters);
     }
@@ -290,8 +288,7 @@ export async function installMediaWorker({
         (await peer.pc.getStats()).forEach((stat) => {
           if (stat.type === "media-source" && stat.kind === "audio")
             row.audioSourceEnergy += stat.totalAudioEnergy ?? 0;
-          if (stat.type === "inbound-rtp" && stat.kind === "audio")
-            row.audioBytesReceived += stat.bytesReceived ?? 0;
+          if (stat.type === "inbound-rtp" && stat.kind === "audio") row.audioBytesReceived += stat.bytesReceived ?? 0;
           if (stat.type !== "outbound-rtp") return;
           if (stat.kind === "audio") row.audioBytesSent += stat.bytesSent ?? 0;
           if (stat.kind === "video") {

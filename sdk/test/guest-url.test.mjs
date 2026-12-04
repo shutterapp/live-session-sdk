@@ -3,9 +3,7 @@ import assert from "node:assert/strict";
 import { parseGuestUrl } from "../dist/index.js";
 
 test("extracts base URL, session ID, room ID and guest credential", () => {
-  const address = parseGuestUrl(
-    "https://capture.example.com/sessions/248208?roomId=WEzOMFA&g=test-guest",
-  );
+  const address = parseGuestUrl("https://capture.example.com/sessions/248208?roomId=WEzOMFA&g=test-guest");
   assert.deepEqual(address, {
     baseUrl: "https://capture.example.com",
     sessionId: "248208",
@@ -15,9 +13,7 @@ test("extracts base URL, session ID, room ID and guest credential", () => {
 });
 
 test("retains the deployment path and port before /sessions and decodes query parameters", () => {
-  const address = parseGuestUrl(
-    "http://localhost:8880/capture/sessions/123/?roomId=a%2Bb&g=abc%2B123",
-  );
+  const address = parseGuestUrl("http://localhost:8880/capture/sessions/123/?roomId=a%2Bb&g=abc%2B123");
   assert.deepEqual(address, {
     baseUrl: "http://localhost:8880/capture",
     sessionId: "123",

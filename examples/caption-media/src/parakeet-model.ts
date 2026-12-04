@@ -31,10 +31,7 @@ const files = [
 ].map((file) => ({ ...file, url: `${source}/${file.name}` }));
 
 /** Explicit first-run provisioning; the recognizer itself never downloads model files. */
-export async function ensureParakeetModel(
-  directory: string,
-  options: ModelDownloadOptions = {},
-): Promise<void> {
+export async function ensureParakeetModel(directory: string, options: ModelDownloadOptions = {}): Promise<void> {
   try {
     await ensureModelFiles(directory, files, options);
   } catch {

@@ -15,9 +15,9 @@
   },
   "scripts": {
     "build": "pnpm -r run build",
-    "test": "pnpm --filter @shutter-studio/live-session-sdk test",
-    "format": "oxfmt --write sdk/src sdk/test examples/*/src",
-    "format:check": "oxfmt --check sdk/src sdk/test examples/*/src",
+    "test": "pnpm --filter @shutter-studio/live-session-sdk test && pnpm --filter @shutter-studio/assistant-agent test",
+    "format": "oxfmt --write sdk/src sdk/test examples/*/src examples/assistant-agent/test",
+    "format:check": "oxfmt --check sdk/src sdk/test examples/*/src examples/assistant-agent/test",
     "install:chromium": "pnpm --filter @shutter-studio/live-session-sdk exec playwright install chromium",
     "secrets:scan": "betterleaks dir . --config .betterleaks.toml --redact --validation=false",
     "secrets:history": "betterleaks git . --config .betterleaks.toml --redact --validation=false",

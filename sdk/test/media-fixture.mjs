@@ -86,21 +86,16 @@ export async function mediaPeer(t, options = {}) {
       }
     };
   });
-  const publisher = new MediaPublisher(
-    session,
-    [],
-    (operation, error) => operations.push({ operation, error }),
-    {
-      sourceScript: testSourceScript,
-      videoEncoding: {
-        maxBitrate: 3_000_000,
-        maxFramerate: 15,
-        scaleResolutionDownBy: 1,
-        degradationPreference: "maintain-resolution",
-      },
-      ...options,
+  const publisher = new MediaPublisher(session, [], (operation, error) => operations.push({ operation, error }), {
+    sourceScript: testSourceScript,
+    videoEncoding: {
+      maxBitrate: 3_000_000,
+      maxFramerate: 15,
+      scaleResolutionDownBy: 1,
+      degradationPreference: "maintain-resolution",
     },
-  );
+    ...options,
+  });
   session.updateMedia = (state) => publisher.update(state);
   t.after(() => publisher.stop());
   return {
@@ -140,12 +135,7 @@ export async function mediaPeer(t, options = {}) {
         const pixels = context.getImageData(40, 120, 560, 150).data;
         let bright = 0;
         for (let i = 0; i < pixels.length; i += 4) {
-          if (
-            pixels[i + 1] > 180 &&
-            pixels[i + 1] > pixels[i] * 1.25 &&
-            pixels[i + 1] > pixels[i + 2] * 1.15
-          )
-            bright++;
+          if (pixels[i + 1] > 180 && pixels[i + 1] > pixels[i] * 1.25 && pixels[i + 1] > pixels[i + 2] * 1.15) bright++;
         }
         return bright;
       });

@@ -3,12 +3,7 @@ import type { DeviceList, DeviceState } from "./devices.js";
 import type { MediaOptions } from "./media.js";
 import type { LocalParticipant, RemoteParticipant, RoomParticipant } from "./participants.js";
 import type { EventHandler, JsonObject, SessionEvent } from "./protocol.js";
-import type {
-  ParticipantChange,
-  RoomChangeHandler,
-  RoomChangeMap,
-  RoomState,
-} from "./room-state.js";
+import type { ParticipantChange, RoomChangeHandler, RoomChangeMap, RoomState } from "./room-state.js";
 
 export interface RoomProtocol {
   /** Listen by wire name, including custom messages. Call the returned function to unsubscribe. */
@@ -38,9 +33,7 @@ export type RoomEventMap = Record<ParticipantChange, [participant: RoomParticipa
   roomStateChanged: [snapshot: RoomState];
   participantSelectedDeviceChanged: [participant: RoomParticipant, kind: keyof DeviceState];
 };
-type RoomListener<K extends keyof RoomEventMap> = (
-  ...args: RoomEventMap[K]
-) => void | Promise<void>;
+type RoomListener<K extends keyof RoomEventMap> = (...args: RoomEventMap[K]) => void | Promise<void>;
 
 /** One room for the lifetime of a joined client, including admission and resume. */
 export interface Room {

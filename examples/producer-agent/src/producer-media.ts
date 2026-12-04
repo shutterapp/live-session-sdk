@@ -2,10 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { RemoteParticipant, Room, RoomParticipant } from "@shutter-studio/live-session-sdk";
 import { fileURLToPath } from "node:url";
 import { CaptionChannel } from "@shutter-studio/caption-media/caption-channel";
-import {
-  defaultModelDirectory,
-  ensureParakeetModel,
-} from "@shutter-studio/caption-media/parakeet-model";
+import { defaultModelDirectory, ensureParakeetModel } from "@shutter-studio/caption-media/parakeet-model";
 import { announceCaptionDevices } from "@shutter-studio/caption-media/devices";
 import { ParakeetTranscriber } from "@shutter-studio/caption-media/parakeet";
 
@@ -93,9 +90,7 @@ export class ProducerMedia {
   }
 
   selectGuest() {
-    const guest = [...this.room.remoteParticipants.values()].find(
-      (p) => p.role === "Guest" && !p.isLegacy,
-    );
+    const guest = [...this.room.remoteParticipants.values()].find((p) => p.role === "Guest" && !p.isLegacy);
     if (guest === this.guest) return;
 
     this.guest = guest;
@@ -148,10 +143,6 @@ export class ProducerMedia {
 
   async stop() {
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
-    await Promise.all([
-      this.room.localParticipant.stopMedia(),
-      this.channel.stop(),
-      this.transcriber.stop(),
-    ]);
+    await Promise.all([this.room.localParticipant.stopMedia(), this.channel.stop(), this.transcriber.stop()]);
   }
 }

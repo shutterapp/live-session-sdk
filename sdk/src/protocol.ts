@@ -36,9 +36,7 @@ export interface SessionEvent<T extends string = string> {
   participantId?: string;
 }
 
-export type EventHandler<T extends string = string> = (
-  event: SessionEvent<T>,
-) => void | Promise<void>;
+export type EventHandler<T extends string = string> = (event: SessionEvent<T>) => void | Promise<void>;
 
 export function object(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);

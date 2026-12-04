@@ -76,18 +76,13 @@ const fields = {
   storage: "participantStorageChanged",
   viewport: "participantViewportChanged",
 } as const;
-export type ParticipantChange =
-  | (typeof fields)[keyof typeof fields]
-  | "participantJoined"
-  | "participantLeft";
+export type ParticipantChange = (typeof fields)[keyof typeof fields] | "participantJoined" | "participantLeft";
 export type RoomChangeMap = Record<ParticipantChange, RoomParticipantState> & {
   roomRecordingChanged: RoomState;
   roomStateChanged: RoomState;
   participantSelectedDeviceChanged: { participant: RoomParticipantState; kind: keyof DeviceState };
 };
-export type RoomChangeHandler<K extends keyof RoomChangeMap> = (
-  value: RoomChangeMap[K],
-) => void | Promise<void>;
+export type RoomChangeHandler<K extends keyof RoomChangeMap> = (value: RoomChangeMap[K]) => void | Promise<void>;
 
 function recordingId(value: unknown): string | null {
   if (typeof value === "string" && value) return value;
@@ -115,12 +110,7 @@ function selection(value: unknown): value is DeviceSelection & JsonObject {
 }
 
 function deviceKind(value: unknown): value is DeviceKind {
-  return (
-    value === "audioinput" ||
-    value === "audiooutput" ||
-    value === "videoinput" ||
-    value === "videooutput"
-  );
+  return value === "audioinput" || value === "audiooutput" || value === "videoinput" || value === "videooutput";
 }
 
 function pickSelection({ current, pending, paused }: DeviceSelection): DeviceSelection {
@@ -159,9 +149,7 @@ function readViewport(data: JsonObject): ParticipantViewport | null {
       (visible !== undefined && typeof visible !== "boolean")
     )
       return null;
-    parsedTiles.push(
-      Object.freeze({ cid, x, y, width, height, ...(visible !== undefined && { visible }) }),
-    );
+    parsedTiles.push(Object.freeze({ cid, x, y, width, height, ...(visible !== undefined && { visible }) }));
   }
   return Object.freeze({
     layout,
@@ -242,9 +230,7 @@ function applyReport(
     case "local-recording.state": {
       // Older stop reports omit the recording ID.
       const id =
-        data.state === "stopped" && data.id === undefined
-          ? (take?.id ?? p.recording?.id)
-          : recordingId(data.id);
+        data.state === "stopped" && data.id === undefined ? (take?.id ?? p.recording?.id) : recordingId(data.id);
       if (!id || (take && take.id !== id)) return p;
       if (data.state === "init") return { ...p, recording: Object.freeze({ id, status: "idle" }) };
       if (data.state === "started" && typeof data.startedAt === "number") {
@@ -300,12 +286,7 @@ export function hydrateRoom(snapshot: RoomSnapshot, previous?: RoomState): RoomS
     const track = snapshot.recording?.track;
     if (isSelf && recording && object(track)) {
       const status = track.status;
-      if (
-        status === "idle" ||
-        status === "recording" ||
-        status === "stopped" ||
-        status === "failed"
-      ) {
+      if (status === "idle" || status === "recording" || status === "stopped" || status === "failed") {
         p = { ...p, recording: Object.freeze({ id: recording.id, status }) };
       }
     }
@@ -350,10 +331,7 @@ function updateRecording(state: RoomState, event: SessionEvent): RoomState {
     if (p.recording !== local) participants[p.id] = Object.freeze({ ...p, recording: local });
   }
   const current = recording && state.recording?.id === recording.id ? state.recording : recording;
-  return stable(
-    state,
-    Object.freeze({ ...state, recording: current, participants: Object.freeze(participants) }),
-  );
+  return stable(state, Object.freeze({ ...state, recording: current, participants: Object.freeze(participants) }));
 }
 
 export function updateRoom(state: RoomState, event: SessionEvent): RoomState {

@@ -1,10 +1,6 @@
 import type { LocalParticipant } from "@shutter-studio/live-session-sdk";
 
-export function announceCaptionDevices(
-  participant: LocalParticipant,
-  cameraId: string,
-  label: string,
-): void {
+export function announceCaptionDevices(participant: LocalParticipant, cameraId: string, label: string): void {
   participant.publishDeviceList({
     videoinput: [{ id: cameraId, label }],
     audioinput: [{ id: "silent-mic", label: "Silent microphone" }],

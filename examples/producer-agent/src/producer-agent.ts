@@ -48,8 +48,7 @@ export class ProducerAgent {
       }),
     );
     const resetStartRequest = this.client.onEvent(({ type }) => {
-      if (["recording.started", "recording.stopped", "joined"].includes(type))
-        this.startRequested = false;
+      if (["recording.started", "recording.stopped", "joined"].includes(type)) this.startRequested = false;
     });
     const media = new ProducerMedia(this.room, (text) => this.handleTranscript(text));
 
@@ -58,11 +57,7 @@ export class ProducerAgent {
       const recordingId = snapshot.recording?.id ?? null;
       if (recordingId === lastRecordingId) return;
       lastRecordingId = recordingId;
-      console.error(
-        recordingId === null
-          ? "INFO room.recording idle"
-          : `INFO room.recording active id=${recordingId}`,
-      );
+      console.error(recordingId === null ? "INFO room.recording idle" : `INFO room.recording active id=${recordingId}`);
     };
     const unsubscribeRecording = this.room.on("roomRecordingChanged", logRecording);
 

@@ -23,10 +23,7 @@ export async function ensureModelFiles(
   files: readonly ModelFile[],
   options: ModelDownloadOptions = {},
 ): Promise<void> {
-  const signal = AbortSignal.any([
-    ...(options.signal ? [options.signal] : []),
-    AbortSignal.timeout(30 * 60_000),
-  ]);
+  const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(30 * 60_000)]);
   await mkdir(directory, { recursive: true });
 
   for (const file of files) {
@@ -40,8 +37,7 @@ export async function ensureModelFiles(
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     if (existing) {
-      if (!existing.isFile() || !existing.size)
-        throw new Error("Local model path is empty or not a regular file");
+      if (!existing.isFile() || !existing.size) throw new Error("Local model path is empty or not a regular file");
       continue;
     }
 

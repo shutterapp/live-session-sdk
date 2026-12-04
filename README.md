@@ -9,8 +9,10 @@ and not published to npm.
 
 ## Run the example
 
-Requires mise, Node.js 22.12+, pnpm 10.17.1 and a Shutter Studio guest invitation URL.
-Allow about 661 MB for the speech model.
+Requires mise, Node.js 22.12+, pnpm 10.17.1 and an Arbor photo shoot.
+Set `STUDIO_BASE_URL` to the Arbor Capture origin and `STUDIO_API_TOKEN` to a
+Dashboard API key for the shoot's account. The assistant reads [`examples/.env`](examples/.env.sample)
+and prefers exported values. Allow about 661 MB for the speech model.
 
 ```sh
 git clone https://github.com/shutterapp/live-session-sdk.git
@@ -18,7 +20,7 @@ cd live-session-sdk
 pnpm install --frozen-lockfile
 pnpm install:chromium
 mise trust
-mise run example:assistant -- '<guest URL>'
+mise run example:assistant -- '<shoot ID>'
 ```
 
 On Linux, if Chromium reports missing system libraries, run
@@ -28,7 +30,8 @@ On Linux, if Chromium reports missing system libraries, run
 Later runs reuse the downloaded files. Keep optional dependencies enabled
 for the example.
 
-The assistant agent joins Setup, requests admission to Live, and transcribes the host's
+The assistant fetches that shoot from `GET /api/arbor/v1/sessions/{shootId}`,
+joins as Agent, requests admission to Live, and transcribes the host's
 English speech locally. It sends a 1280×720 Matrix-style caption video and a
 silent audio track. Captions appear after speech pauses. The listening indicator
 shows whether host audio is arriving.
@@ -42,8 +45,7 @@ Completed transcripts are printed to stdout alongside session events:
 Operational logs go to stderr. Captions are visible to room participants;
 redirecting stdout also saves transcripts.
 
-Press Ctrl+C to leave without closing the room. Treat the guest URL as a
-credential, and quote it in shell commands.
+Press Ctrl+C to leave without closing the room.
 
 ### Options
 
@@ -77,7 +79,7 @@ pnpm add /absolute/path/to/live-session-sdk/sdk
 ### Define an agent
 
 ```ts
-import { defineAgent, runAgent } from "@shutter-studio/live-session-sdk";
+import { defineAgent, getArborAgentSession, runAgent } from "@shutter-studio/live-session-sdk";
 
 const agent = defineAgent({
   entry: async ({ room }) => {
@@ -92,12 +94,18 @@ const agent = defineAgent({
 });
 
 const shutdown = new AbortController();
+const agentSession = await getArborAgentSession({ baseUrl, apiToken }, shootId);
+if (!agentSession) throw new Error("No Agent invite is available for this shoot.");
 await runAgent(agent, {
-  guestUrl,
+  agentSession,
   connection: { name: "My agent" },
   signal: shutdown.signal,
 });
 ```
+
+The Dashboard API key authorizes the details lookup. Agent admission uses the
+returned Agent invitation.
+To run the same definition with a guest invitation, pass `{ guestUrl, connection, signal }`.
 
 Abort the controller to stop a run. The SDK connects, requests Live admission,
 then calls `entry()` once. Returning from `entry()` finishes setup; the run stays
@@ -174,8 +182,22 @@ unsubscribe();
 client.disconnect();
 ```
 
-`joinAsGuest()` and `joinAsHost()` return a `Room`. A guest can still be in
-`WaitingRoom` when the promise resolves. Keep the room handle: its getters
+For direct Agent admission, pass the Arbor room ID and Agent join token:
+
+```ts
+const client = new LiveSessionClient({ name: "My agent" });
+const room = await client.joinAsAgent({
+  baseUrl,
+  roomId: arborSession.uid,
+  agentJoinToken: arborSession.agentJoinToken,
+});
+await room.waitUntilLive({ signal });
+```
+
+`joinAsAgent()` exchanges the token with Rooms without a host API key and
+requires Agent authorization from Rooms and Live. `joinAsGuest()`,
+`joinAsHost()`, and `joinAsAgent()` return a `Room`. A participant can still be
+in `WaitingRoom` when the promise resolves. Keep the room handle: its getters
 reflect later admission and resume. To prepare media in Setup before requesting
 admission, use the lower-level `client.connect()` and `client.knock()`.
 `room.protocol.publish(type, data, recipientId?)`

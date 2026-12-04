@@ -41,9 +41,7 @@ test("aborting an admission wait leaves the guest connected", async (t) => {
 test("room closure notifies the guest and rejects pending and future waits", async (t) => {
   const { room, peer } = await join(t, { waiting: true });
   const changes = [];
-  room.on("connectionStateChanged", (state, reason) =>
-    changes.push([state, reason, room.connectionState]),
-  );
+  room.on("connectionStateChanged", (state, reason) => changes.push([state, reason, room.connectionState]));
   const wait = room.waitUntilLive();
 
   peer.send({ type: "room.closed", data: {} });
@@ -80,19 +78,15 @@ test(
   },
 );
 
-test(
-  "a rejected resume ends the admission wait even with a last-known Live area",
-  { timeout: 10000 },
-  async (t) => {
-    const { room, peer } = await join(t, { rejectResume: true });
-    const lost = Promise.withResolvers();
-    room.on("connectionStateChanged", (state) => {
-      if (state === "reconnecting") lost.resolve();
-    });
-    peer.close();
-    await lost.promise;
+test("a rejected resume ends the admission wait even with a last-known Live area", { timeout: 10000 }, async (t) => {
+  const { room, peer } = await join(t, { rejectResume: true });
+  const lost = Promise.withResolvers();
+  room.on("connectionStateChanged", (state) => {
+    if (state === "reconnecting") lost.resolve();
+  });
+  peer.close();
+  await lost.promise;
 
-    await assert.rejects(room.waitUntilLive(), /resumeFailed/);
-    assert.equal(room.connectionState, "disconnected");
-  },
-);
+  await assert.rejects(room.waitUntilLive(), /resumeFailed/);
+  assert.equal(room.connectionState, "disconnected");
+});

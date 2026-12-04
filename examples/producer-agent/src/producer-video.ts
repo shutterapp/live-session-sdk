@@ -25,10 +25,7 @@ export function producerVideo() {
     const now = performance.now();
     const speaking = available && now < speakingUntil;
     const status = !available ? "Transcription offline" : speaking ? "Speaking" : "Listening";
-    canvas.setAttribute(
-      "aria-label",
-      [promptLines.join("\n"), status, speaker, caption].filter(Boolean).join("\n"),
-    );
+    canvas.setAttribute("aria-label", [promptLines.join("\n"), status, speaker, caption].filter(Boolean).join("\n"));
     ctx.fillStyle = blue;
     ctx.fillRect(0, 0, frameWidth, frameHeight);
 
@@ -58,8 +55,7 @@ export function producerVideo() {
     voice += (target - voice) * (target > voice ? 0.65 : 0.28);
     const motion = reducedMotion.matches ? 0 : voice;
     const phase = reducedMotion.matches ? 0 : (2 * Math.PI * now) / 2600;
-    const radius =
-      58 + (reducedMotion.matches ? 0 : 1.8 * Math.sin((2 * Math.PI * now) / 2200)) + 11 * motion;
+    const radius = 58 + (reducedMotion.matches ? 0 : 1.8 * Math.sin((2 * Math.PI * now) / 2200)) + 11 * motion;
     const wave = (amplitude: number, offset: number, color: string, lineWidth: number) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = lineWidth;
@@ -71,11 +67,7 @@ export function producerVideo() {
         for (let x = start; x < end; x += 3) {
           const envelope = Math.min(1, Math.max(0, Math.abs(x - centerX) - radius) / 96);
           const y =
-            centerY +
-            envelope *
-              amplitude *
-              Math.sin(x / 47 + phase + offset) *
-              (0.72 + 0.28 * Math.cos(x / 105));
+            centerY + envelope * amplitude * Math.sin(x / 47 + phase + offset) * (0.72 + 0.28 * Math.cos(x / 105));
           if (x === start) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
@@ -164,8 +156,7 @@ export function producerVideo() {
         safeWidth = Math.min(frameWidth, frameHeight * narrowest);
         safeHeight = Math.min(frameHeight, frameWidth / widest);
       }
-      if (typeof change.transcriptionAvailable === "boolean")
-        available = change.transcriptionAvailable;
+      if (typeof change.transcriptionAvailable === "boolean") available = change.transcriptionAvailable;
       if (typeof change.caption === "string" && change.caption.trim()) {
         caption = change.caption;
         speaker = typeof change.speaker === "string" ? change.speaker : "Guest";

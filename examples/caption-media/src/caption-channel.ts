@@ -30,8 +30,7 @@ export class CaptionChannel {
   }
 
   async start(): Promise<CaptionChannelConfig> {
-    if (this.#server || this.#stopped)
-      throw new Error("Caption channel already started or stopped");
+    if (this.#server || this.#stopped) throw new Error("Caption channel already started or stopped");
 
     const token = randomBytes(32).toString("hex");
     const server = new WebSocketServer({
@@ -55,11 +54,7 @@ export class CaptionChannel {
       });
       socket.on("message", (raw, binary) => {
         try {
-          const bytes = Buffer.isBuffer(raw)
-            ? raw
-            : Array.isArray(raw)
-              ? Buffer.concat(raw)
-              : Buffer.from(raw);
+          const bytes = Buffer.isBuffer(raw) ? raw : Array.isArray(raw) ? Buffer.concat(raw) : Buffer.from(raw);
           if (!authenticated) {
             if (binary || this.#socket) {
               socket.close(1008);
@@ -91,8 +86,7 @@ export class CaptionChannel {
             socket.send(JSON.stringify({ type: "ack", generation }));
           } else {
             const event: unknown = JSON.parse(bytes.toString());
-            if (!event || typeof event !== "object" || Array.isArray(event))
-              throw new Error("Invalid channel event");
+            if (!event || typeof event !== "object" || Array.isArray(event)) throw new Error("Invalid channel event");
             this.#onEvent(event as JsonObject);
           }
         } catch {

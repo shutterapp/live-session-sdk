@@ -67,14 +67,11 @@ export async function sessionServer(t, options = {}) {
           }),
         );
       if (message.cmd === "join" && !options.silentJoin) {
-        if (options.joinError)
-          socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "forbidden" }));
-        else
-          reply(options.malformedSnapshot ? { area: "Live" } : (options.joinSnapshot ?? snapshot));
+        if (options.joinError) socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "forbidden" }));
+        else reply(options.malformedSnapshot ? { area: "Live" } : (options.joinSnapshot ?? snapshot));
       }
       if (message.cmd === "resume") {
-        if (options.rejectResume)
-          socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "expired" }));
+        if (options.rejectResume) socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "expired" }));
         else reply(room);
       }
       if (message.cmd === "knock") {
@@ -88,8 +85,7 @@ export async function sessionServer(t, options = {}) {
       }
       if (message.cmd === "ping" && !options.silentPing) reply({ ts: Date.now(), offset: 0 });
       if (message.cmd === options.command) {
-        if (options.commandError)
-          socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "forbidden" }));
+        if (options.commandError) socket.send(JSON.stringify({ type: "resp", rid: message.mid, error: "forbidden" }));
         else reply(options.commandResult);
       }
     });
@@ -118,9 +114,8 @@ export async function sessionServer(t, options = {}) {
       for (const socket of sockets) socket.close(1001);
     },
     admit: () => {
-      room = { ...room, area: "Live", pts: options.participants ?? [self] };
-      for (const socket of sockets)
-        socket.send(JSON.stringify({ type: "resp", cmd: "join", data: room }));
+      room = { ...room, area: "Live", pts: options.participants ?? [room.self] };
+      for (const socket of sockets) socket.send(JSON.stringify({ type: "resp", cmd: "join", data: room }));
     },
     waitFor: (cmd) => new Promise((resolve) => waiters.push({ cmd, resolve })),
   };

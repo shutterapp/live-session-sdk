@@ -20,8 +20,7 @@ async function main(): Promise<void> {
   try {
     const { shootId, roomId } = await client.createSession(process.argv[2] ?? "Portrait");
     const guestUrl = await client.getGuestInviteUrl(shootId);
-    if (!guestUrl)
-      throw new Error(`Shoot ${shootId} was created, but no guest invite is available.`);
+    if (!guestUrl) throw new Error(`Shoot ${shootId} was created, but no guest invite is available.`);
 
     console.log(guestUrl);
 

@@ -64,13 +64,8 @@ async function upload(url: string, method: string, bytes?: Uint8Array<ArrayBuffe
     }).catch(() => undefined);
     await response?.body?.cancel();
     if (response?.ok) return;
-    if (
-      attempt === 3 ||
-      (response && response.status < 500 && ![408, 429].includes(response.status))
-    ) {
-      throw new Error(
-        `Recording upload failed (${response?.status ?? "network"}); local WebM retained`,
-      );
+    if (attempt === 3 || (response && response.status < 500 && ![408, 429].includes(response.status))) {
+      throw new Error(`Recording upload failed (${response?.status ?? "network"}); local WebM retained`);
     }
     await delay(1000 * 2 ** attempt);
   }
@@ -157,8 +152,7 @@ export class TrackRecording {
     if (!object(data) || typeof data.id !== "string" || !object(data.tracks))
       throw new Error("Invalid recording assignment");
     const track = data.tracks[self];
-    if (!object(track) || typeof track.uploadUid !== "string")
-      throw new Error("Missing local recording track");
+    if (!object(track) || typeof track.uploadUid !== "string") throw new Error("Missing local recording track");
     if (this.active?.id === data.id) return;
     await this.stop();
     this.active = {

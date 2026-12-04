@@ -59,8 +59,7 @@ export class MediaPublisher {
   }
 
   start(): Promise<void> {
-    if (this.#startup || this.#stopped)
-      throw new Error("Media publisher already started or stopped");
+    if (this.#startup || this.#stopped) throw new Error("Media publisher already started or stopped");
     this.#startup = this.#start();
     return this.#startup;
   }
@@ -102,25 +101,18 @@ export class MediaPublisher {
     );
     await this.#page.goto("https://studio-media.invalid/");
     if (this.#options.recordingDirectory) {
-      this.#recording = new TrackRecording(
-        this.#page,
-        this.#options.recordingDirectory,
-        this.#session.address.baseUrl,
-      );
+      this.#recording = new TrackRecording(this.#page, this.#options.recordingDirectory, this.#session.address.baseUrl);
       await this.#recording.install();
     }
-    await this.#page.exposeFunction(
-      "studioMediaSignal",
-      (type: string, data: unknown, recipientId: string) => {
-        if (this.#stopped || this.#reconnecting) return;
-        try {
-          this.#session.publish(type, data, recipientId);
-        } catch {
-          this.#log("media.signal.failed", true);
-          void this.stop();
-        }
-      },
-    );
+    await this.#page.exposeFunction("studioMediaSignal", (type: string, data: unknown, recipientId: string) => {
+      if (this.#stopped || this.#reconnecting) return;
+      try {
+        this.#session.publish(type, data, recipientId);
+      } catch {
+        this.#log("media.signal.failed", true);
+        void this.stop();
+      }
+    });
     await this.#page.exposeFunction("studioMediaLog", (operation: string, error: boolean) => {
       if (!this.#stopped) this.#log(operation, error);
     });
@@ -171,8 +163,7 @@ export class MediaPublisher {
         if (this.#recordingError) throw this.#recordingError;
       } finally {
         try {
-          if (this.#page && !this.#page.isClosed())
-            await this.#page.evaluate(() => window.studioMedia?.stop());
+          if (this.#page && !this.#page.isClosed()) await this.#page.evaluate(() => window.studioMedia?.stop());
         } catch {
           /* The renderer may already be gone. */
         }
@@ -210,10 +201,7 @@ export class MediaPublisher {
     this.#work = this.#work
       .then(async () => {
         if (event.type === "recording.started") {
-          const startedAt = await this.#recording!.start(
-            event.data,
-            this.#session.snapshot!.self.cid,
-          );
+          const startedAt = await this.#recording!.start(event.data, this.#session.snapshot!.self.cid);
           if (startedAt && !this.#stopped && object(event.data)) {
             this.#session.publish("local-recording.state", {
               state: "started",
@@ -238,9 +226,7 @@ export class MediaPublisher {
     await this.#command({
       kind: "enter",
       selfId: room.self.cid,
-      participants: (room.pts ?? [])
-        .filter((p) => p.cid !== room.self.cid && !p.l)
-        .map((p) => p.cid),
+      participants: (room.pts ?? []).filter((p) => p.cid !== room.self.cid && !p.l).map((p) => p.cid),
     });
   }
 

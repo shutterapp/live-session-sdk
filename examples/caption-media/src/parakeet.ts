@@ -59,12 +59,7 @@ export class ParakeetTranscriber {
     this.#log("stt.model.loading");
     try {
       const modelDirectory = resolve(this.#options.modelDirectory);
-      for (const name of [
-        "encoder.int8.onnx",
-        "decoder.int8.onnx",
-        "joiner.int8.onnx",
-        "tokens.txt",
-      ]) {
+      for (const name of ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]) {
         const file = await stat(join(modelDirectory, name));
         if (!file.isFile() || !file.size) throw new Error("Invalid model file");
       }
@@ -113,9 +108,7 @@ export class ParakeetTranscriber {
       this.#log("stt.model.ready");
     } catch {
       await this.stop();
-      throw new Error(
-        "Unable to load local Parakeet; check model files and optional sherpa-onnx-node installation",
-      );
+      throw new Error("Unable to load local Parakeet; check model files and optional sherpa-onnx-node installation");
     }
   }
 

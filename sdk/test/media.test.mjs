@@ -35,35 +35,28 @@ test(
   },
 );
 
-test(
-  "Chromium publisher offers changing video and a live silent microphone track",
-  { timeout: 25_000 },
-  async (t) => {
-    const peer = await mediaPeer(t);
-    peer.session.snapshot.pts = [{ cid: "remote" }];
+test("Chromium publisher offers changing video and a live silent microphone track", { timeout: 25_000 }, async (t) => {
+  const peer = await mediaPeer(t);
+  peer.session.snapshot.pts = [{ cid: "remote" }];
 
-    await peer.publisher.start();
-    const received = await peer.received();
-    await peer.flush();
-    const [stats] = await peer.publisher.stats();
+  await peer.publisher.start();
+  const received = await peer.received();
+  await peer.flush();
+  const [stats] = await peer.publisher.stats();
 
-    assert.equal(stats.audioSourceEnergy, 0);
-    assert.ok(
-      received.audioRms < 0.0001,
-      "Decoded audio must remain below -80 dBFS (Opus may add a noise floor)",
-    );
-    assert.ok(received.audioBytes > 0);
-    assert.ok(received.frames >= 5 && received.changing);
-    assert.equal(received.width, 1280);
-    assert.equal(received.height, 720);
-    assert.equal(stats.state, "connected");
-    assert.ok(stats.audioBytesSent > 0 && stats.videoBytesSent > 0 && stats.videoFramesEncoded > 0);
-    assert.equal(
-      peer.operations.some((row) => row.error),
-      false,
-    );
-  },
-);
+  assert.equal(stats.audioSourceEnergy, 0);
+  assert.ok(received.audioRms < 0.0001, "Decoded audio must remain below -80 dBFS (Opus may add a noise floor)");
+  assert.ok(received.audioBytes > 0);
+  assert.ok(received.frames >= 5 && received.changing);
+  assert.equal(received.width, 1280);
+  assert.equal(received.height, 720);
+  assert.equal(stats.state, "connected");
+  assert.ok(stats.audioBytesSent > 0 && stats.videoBytesSent > 0 && stats.videoFramesEncoded > 0);
+  assert.equal(
+    peer.operations.some((row) => row.error),
+    false,
+  );
+});
 
 test(
   "Chromium publisher answers an incoming participant with video and a silent microphone track",
@@ -78,10 +71,7 @@ test(
     const [stats] = await peer.publisher.stats();
 
     assert.equal(stats.audioSourceEnergy, 0);
-    assert.ok(
-      received.audioRms < 0.0001,
-      "Decoded audio must remain below -80 dBFS (Opus may add a noise floor)",
-    );
+    assert.ok(received.audioRms < 0.0001, "Decoded audio must remain below -80 dBFS (Opus may add a noise floor)");
     assert.ok(received.audioBytes > 0 && received.changing);
     assert.ok(peer.operations.some((row) => row.operation === "media.answer.sent"));
     assert.equal(
@@ -91,31 +81,27 @@ test(
   },
 );
 
-test(
-  "stopping the SDK publisher closes Chromium while signaling remains usable",
-  { timeout: 25_000 },
-  async (t) => {
-    const server = await sessionServer(t);
-    const operations = [];
-    const client = new LiveSessionClient(server.guestUrl, {
-      logger: (entry) => operations.push(entry.operation),
-    });
-    t.after(() => client.disconnect());
-    await client.connect();
-    await client.startMedia({ iceServers: [], sourceScript: testSourceScript });
-    await client.knock();
+test("stopping the SDK publisher closes Chromium while signaling remains usable", { timeout: 25_000 }, async (t) => {
+  const server = await sessionServer(t);
+  const operations = [];
+  const client = new LiveSessionClient(server.guestUrl, {
+    logger: (entry) => operations.push(entry.operation),
+  });
+  t.after(() => client.disconnect());
+  await client.connect();
+  await client.startMedia({ iceServers: [], sourceScript: testSourceScript });
+  await client.knock();
 
-    await client.stopMedia();
-    const published = server.waitFor("pub");
-    client.publish("test.after-media-stop", {});
-    const message = await published;
+  await client.stopMedia();
+  const published = server.waitFor("pub");
+  client.publish("test.after-media-stop", {});
+  const message = await published;
 
-    assert.ok(operations.includes("media.source.started"));
-    assert.ok(operations.includes("media.stopped"));
-    assert.equal(client.room.snapshot.area, "Live");
-    assert.equal(message.type, "test.after-media-stop");
-  },
-);
+  assert.ok(operations.includes("media.source.started"));
+  assert.ok(operations.includes("media.stopped"));
+  assert.equal(client.room.snapshot.area, "Live");
+  assert.equal(message.type, "test.after-media-stop");
+});
 
 test(
   "failed SDK media startup closes its worker and permits another explicit start",
@@ -138,8 +124,7 @@ test(
         iceServers: [{ urls: "invalid-scheme:private-ice-value" }],
       }),
       {
-        message:
-          "Unable to start media; check the source script, Playwright Chromium and the ICE endpoint",
+        message: "Unable to start media; check the source script, Playwright Chromium and the ICE endpoint",
       },
     );
     await client.startMedia({ iceServers: [], sourceScript: testSourceScript });

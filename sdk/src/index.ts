@@ -1,6 +1,7 @@
-export { LiveSessionClient, type ClientOptions, type HostSession } from "./client.js";
+export { LiveSessionClient, type AgentSession, type ClientOptions, type HostSession } from "./client.js";
 export {
   createSession,
+  getArborAgentSession,
   getGuestInviteUrl,
   getHostJoinUrl,
   getSession,
@@ -23,16 +24,11 @@ export {
   defineAgent,
   runAgent,
   type AgentDefinition,
+  type AgentRunOptions,
   type RunContext,
   type RunOptions,
 } from "./agent.js";
-export type {
-  Room,
-  RoomProtocol,
-  RoomEventMap,
-  RoomConnectionState,
-  DisconnectReason,
-} from "./room.js";
+export type { Room, RoomProtocol, RoomEventMap, RoomConnectionState, DisconnectReason } from "./room.js";
 export { RoomParticipant, LocalParticipant, RemoteParticipant } from "./participants.js";
 export type { MediaOptions } from "./media.js";
 export type { DeviceList, SessionDevice, DeviceSelection, DeviceState } from "./devices.js";

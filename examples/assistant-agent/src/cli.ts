@@ -1,24 +1,21 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
-import { runAgent } from "@shutter-studio/live-session-sdk";
-import {
-  defaultModelDirectory,
-  ensureParakeetModel,
-} from "@shutter-studio/caption-media/parakeet-model";
+import { getArborAgentSession, runAgent } from "@shutter-studio/live-session-sdk";
+import { defaultModelDirectory, ensureParakeetModel } from "@shutter-studio/caption-media/parakeet-model";
 import { createAssistantAgent } from "./assistant-agent.js";
 
-const usage = `Usage: live-session '<guest URL>' [--name 'Assistant agent']
+const usage = `Usage: live-session '<shoot ID>' [--name 'Assistant agent']
 
-Runs the assistant agent in a Shutter Studio Live Session.
+Looks up an Arbor session by its shoot ID and joins as Agent.
+Set STUDIO_BASE_URL and STUDIO_API_TOKEN in examples/.env or export them.
 Host speech is transcribed locally and displayed as video captions.
 Completed transcripts are printed to stdout as JSON.
 Room and participant state is printed to stderr on admission and whenever it changes.
 Requires Chromium. Missing model files are downloaded before joining.
 --parakeet-model DIR overrides the model directory.
 --stt-threads N sets inference threads (default 2, range 1-16).
-Ctrl+C leaves without closing the room.
-Guest URLs contain credentials. Quote them and keep shell history private.`;
+Ctrl+C leaves without closing the room.`;
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -34,7 +31,21 @@ async function main(): Promise<void> {
     console.log(usage);
     return;
   }
-  if (positionals.length !== 1) throw new Error(usage);
+  const [shootId] = positionals;
+  if (positionals.length !== 1 || !shootId || !/^[1-9]\d*$/.test(shootId)) throw new Error(usage);
+  try {
+    process.loadEnvFile(new URL("../../.env", import.meta.url));
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  }
+
+  const { STUDIO_BASE_URL: baseUrl, STUDIO_API_TOKEN: apiToken } = process.env;
+  if (!baseUrl?.trim() || !apiToken?.trim()) {
+    throw new Error(
+      "Assistant config requires STUDIO_BASE_URL and STUDIO_API_TOKEN. " +
+        "Export them or set them in examples/.env using examples/.env.sample.",
+    );
+  }
 
   const modelDirectory = values["parakeet-model"]
     ? resolve(process.env.INIT_CWD ?? process.cwd(), values["parakeet-model"])
@@ -48,6 +59,10 @@ async function main(): Promise<void> {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   try {
+    const agentSession = await getArborAgentSession({ baseUrl, apiToken }, shootId);
+    if (shutdown.signal.aborted) return;
+    if (!agentSession) throw new Error("No Agent invite is available for this shoot.");
+
     try {
       await ensureParakeetModel(modelDirectory, {
         signal: shutdown.signal,
@@ -68,7 +83,7 @@ async function main(): Promise<void> {
       log,
     );
     await runAgent(agent, {
-      guestUrl: positionals[0]!,
+      agentSession,
       signal: shutdown.signal,
       connection: {
         name: values.name ?? "Assistant agent",
@@ -83,10 +98,6 @@ async function main(): Promise<void> {
 
 void main().catch((error) => {
   // parseArgs errors may echo arguments; never print the raw exception.
-  console.error(
-    error instanceof Error && !("code" in error)
-      ? error.message
-      : "Invalid CLI arguments; use --help",
-  );
+  console.error(error instanceof Error && !("code" in error) ? error.message : "Invalid CLI arguments; use --help");
   process.exitCode = 1;
 });
