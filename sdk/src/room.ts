@@ -27,7 +27,13 @@ export type DisconnectReason =
   | "connectionFailed"
   | "protocolError";
 
+export interface CommandRejection {
+  command: "record-start" | "record-stop";
+  error: "forbidden" | "no-active-recording";
+}
+
 export type RoomEventMap = Record<ParticipantChange, [participant: RoomParticipant]> & {
+  commandRejected: [rejection: CommandRejection];
   connectionStateChanged: [state: RoomConnectionState, reason?: DisconnectReason];
   roomRecordingChanged: [snapshot: RoomState];
   roomStateChanged: [snapshot: RoomState];
@@ -67,10 +73,13 @@ export interface Room {
   readonly protocol: RoomProtocol;
   /**
    * Ask Live to start recording the room. Live currently reads only the first `onBehalfOf` ID.
-   * This call has no acknowledgement; `roomRecordingChanged` reports changes regardless of who requested them.
+   * `commandRejected` reports server refusals. Observe `roomRecordingChanged` for changes from any caller.
    */
   startRecording(options?: { onBehalfOf?: string[] }): void;
-  /** Request a room-wide stop. Pass the ID you observed to identify your view of the current take. */
+  /**
+   * Request a room-wide stop. Pass the ID you observed to identify your view of the current take.
+   * `commandRejected` reports server refusals; a successful stop is visible through recording events.
+   */
   stopRecording(id?: string): void;
   /** Receive immutable event-time values, useful across `await`. Returns an unsubscribe function. */
   onStateChange<K extends keyof RoomChangeMap>(type: K, listener: RoomChangeHandler<K>): () => void;

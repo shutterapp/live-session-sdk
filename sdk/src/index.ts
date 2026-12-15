@@ -28,7 +28,14 @@ export {
   type RunContext,
   type RunOptions,
 } from "./agent.js";
-export type { Room, RoomProtocol, RoomEventMap, RoomConnectionState, DisconnectReason } from "./room.js";
+export type {
+  Room,
+  RoomProtocol,
+  RoomEventMap,
+  RoomConnectionState,
+  DisconnectReason,
+  CommandRejection,
+} from "./room.js";
 export { RoomParticipant, LocalParticipant, RemoteParticipant } from "./participants.js";
 export type { MediaOptions } from "./media.js";
 export type { DeviceList, SessionDevice, DeviceSelection, DeviceState } from "./devices.js";

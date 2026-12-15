@@ -307,7 +307,7 @@ export class LiveSessionClient {
     this.#log("room.command.sent");
   }
 
-  /** Request a room recording. Live checks permissions and reads only the first `onBehalfOf` ID. No acknowledgement. */
+  /** Request a room recording. Live reads only the first `onBehalfOf` ID. Listen on `room` for server refusals. */
   startRecording(options: { onBehalfOf?: string[] } = {}): void {
     this.sendCommand("record-start", options.onBehalfOf ? { "on-behalf-of": options.onBehalfOf } : {});
   }
@@ -722,6 +722,12 @@ export class LiveSessionClient {
           this.#log("protocol.invalid-admission", "error");
           this.#shutdown("protocolError");
         }
+      } else if (
+        (message.cmd === "record-start" || message.cmd === "record-stop") &&
+        (message.error === "forbidden" || message.error === "no-active-recording")
+      ) {
+        this.#log("room.command.rejected", "error");
+        this.#notifyChange("commandRejected", undefined, [{ command: message.cmd, error: message.error }]);
       }
       return;
     }
