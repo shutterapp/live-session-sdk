@@ -33,6 +33,7 @@ export class AssistantAgent {
   #unsubscribe?: () => void;
   #unsubscribeState?: () => void;
   #unsubscribeRecording?: () => void;
+  #unsubscribeCommandRejected?: () => void;
   #mediaReady = false;
   #transcriber: ParakeetTranscriber;
   #channel: CaptionChannel;
@@ -64,6 +65,18 @@ export class AssistantAgent {
             text: result.text,
           }),
         );
+
+        const phrase = result.text.toLowerCase().replace(/[\p{P}\s]+/gu, " ").trim();
+        if (phrase !== "start recording" && phrase !== "stop recording") return;
+
+        const command = phrase === "start recording" ? "record-start" : "record-stop";
+        this.#log(`room.recording.requested command=${command}`);
+        try {
+          if (command === "record-start") this.#room.startRecording();
+          else this.#room.stopRecording();
+        } catch {
+          this.#log(`room.recording.send-failed command=${command}`, true);
+        }
       },
       (operation, error) => {
         this.#log(operation, error);
@@ -82,6 +95,9 @@ export class AssistantAgent {
       this.#log(recordingId === null ? "room.recording idle" : `room.recording active id=${recordingId}`);
     };
     this.#unsubscribeRecording = this.#room.on("roomRecordingChanged", logRecording);
+    this.#unsubscribeCommandRejected = this.#room.on("commandRejected", ({ command, error }) => {
+      this.#log(`room.recording.rejected command=${command} error=${error}`, true);
+    });
     logRecording(this.#room.snapshot);
     this.#unsubscribeState = this.#room.on("roomStateChanged", (state) => {
       dumpRoomState(state);
@@ -162,6 +178,7 @@ export class AssistantAgent {
     this.#unsubscribe?.();
     this.#unsubscribeState?.();
     this.#unsubscribeRecording?.();
+    this.#unsubscribeCommandRejected?.();
     await Promise.all([this.#room.localParticipant.stopMedia(), this.#transcriber.stop(), this.#channel.stop()]);
   }
 

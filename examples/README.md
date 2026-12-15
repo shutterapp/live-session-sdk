@@ -36,7 +36,9 @@ for the Producer. Pass the Arbor session's numeric shoot ID. The assistant
 looks up that photo shoot's details and joins using its Agent invitation.
 The Arbor Dashboard API must return `agentJoinToken` on the details response.
 
-When the host starts a recording, the assistant records its outgoing caption video and silent audio. It keeps the WebM in `examples/assistant-agent/recordings/` and uploads it to the session as the assistant's track.
+The Host can say “start recording” or “stop recording” as a standalone phrase. The assistant sends the room command once the Host's transcript is final. Capitalization, punctuation, and extra whitespace are ignored for matching. The transcript still appears in the captions and on stdout. Recording requests and server refusals are logged to stderr.
+
+When the room assigns the assistant a recording track, it records its outgoing caption video and silent audio. It keeps the WebM in `examples/assistant-agent/recordings/` and uploads it to the session as the assistant's track.
 
 ```sh
 pnpm install:chromium
